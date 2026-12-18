@@ -1,0 +1,10 @@
+node_modules
+dist
+backups
+.git
+.env*
+!.env.example
+.claude
+.vscode
+*.md
+!README.md

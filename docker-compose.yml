@@ -1,0 +1,17 @@
+services:
+  vehicle-log:
+    build:
+      context: .
+      args:
+        VITE_CURRENCY: ${VITE_CURRENCY:-INR}
+    image: vehicle-log:latest
+    container_name: vehicle-log
+    ports:
+      - "${PORT:-8080}:80"
+    restart: unless-stopped
+    networks:
+      - zoraxy_default
+
+networks:
+  zoraxy_default:
+    external: true
