@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { loadConfig } from './config';
-import { callSqlite } from './sqlite/client';
+import { Store } from './idb/store';
 import { planMerge, type ConflictStrategy, type MergeReport } from './merge';
 import { TABLES, type AllData, type TableName, type Tables } from './types';
 
@@ -11,20 +11,31 @@ const config = loadConfig();
 const useSupabase = config.backend === 'supabase' && !!config.supabaseUrl && !!config.supabaseKey;
 
 /**
- * Null when the app is using on-device SQLite. In Supabase mode it is set by `initDb()`: the
+ * Null when the app is using on-device IndexedDB. In Supabase mode it is set by `initDb()`: the
  * client library (~100 KB) is only downloaded when it is actually the chosen storage.
  */
 export let supabase: SupabaseClient | null = null;
-/** True when data lives in the on-device SQLite database (no account, no server). Known synchronously. */
+/** True when data lives in the on-device IndexedDB database (no account, no server). Known synchronously. */
 export const isLocalMode = !useSupabase;
+
+let local: Store | null = null;
+function store(): Store {
+  if (!local) throw new Error('Storage is not ready yet.');
+  return local;
+}
 
 function client(): SupabaseClient {
   if (!supabase) throw new Error('Storage is not ready yet.');
   return supabase;
 }
 
-/** Set after initDb() in SQLite mode. `persistent: false` means data is lost on reload. */
-export const storageStatus: { persistent: boolean; reason?: string; locked?: boolean } = { persistent: true };
+/** Set after initDb() in on-device mode. `persistent: false` means the browser may evict the data. */
+export const storageStatus: { persistent: boolean; reason?: string } = { persistent: true };
+
+/** Runs `fn` when another tab changed the on-device data. Returns an unsubscribe function. */
+export function onExternalChange(fn: () => void): () => void {
+  return local ? local.onExternalChange(fn) : () => {};
+}
 
 const LEGACY_PREFIX = 'vehicle-log:';
 
@@ -36,9 +47,8 @@ async function migrateLegacyDemoData(): Promise<void> {
     for (const t of TABLES) legacy[t] = JSON.parse(localStorage.getItem(LEGACY_PREFIX + t) ?? '[]');
     localStorage.setItem(LEGACY_PREFIX + 'migrated', '1');
     if (!legacy.vehicles.length) return;
-    const existing = await callSqlite<AllData>('listAll');
-    if (existing.vehicles.length) return;
-    await callSqlite('restore', legacy);
+    if ((await store().listAll()).vehicles.length) return;
+    await store().restore(legacy as unknown as AllData);
   } catch {
     /* legacy data stays in localStorage untouched; nothing to do */
   }
@@ -48,7 +58,7 @@ let initPromise: Promise<void> | null = null;
 
 /**
  * Must resolve before the first data call. Idempotent, so `main.tsx` can start it before React
- * renders (the SQLite worker and WebAssembly then load in parallel with the UI bundle).
+ * renders (the database then opens in parallel with the UI bundle).
  */
 export function initDb(): Promise<void> {
   initPromise ??= (async () => {
@@ -57,7 +67,13 @@ export function initDb(): Promise<void> {
       supabase = createClient(config.supabaseUrl, config.supabaseKey);
       return;
     }
-    Object.assign(storageStatus, await callSqlite<typeof storageStatus>('open'));
+    try {
+      local = await Store.open();
+    } catch (e) {
+      throw new Error(`This browser can't open on-device storage: ${(e as Error).message}`);
+    }
+    // Ask the browser not to evict our data under storage pressure.
+    navigator.storage?.persist?.().catch(() => {});
     await migrateLegacyDemoData();
   })();
   return initPromise;
@@ -68,7 +84,7 @@ function fail(error: { message: string } | null) {
 }
 
 export async function listAll(): Promise<AllData> {
-  if (isLocalMode) return callSqlite<AllData>('listAll');
+  if (isLocalMode) return store().listAll();
   const results = await Promise.all(TABLES.map((t) => client().from(t).select('*').order('created_at')));
   results.forEach((r) => fail(r.error));
   const [vehicles, fuel_logs, service_logs, reminders] = results.map((r) => r.data ?? []);
@@ -76,7 +92,7 @@ export async function listAll(): Promise<AllData> {
 }
 
 export async function insertRow<T extends TableName>(table: T, row: NewRow<T>): Promise<Row<T>> {
-  if (isLocalMode) return callSqlite<Row<T>>('insert', table, row);
+  if (isLocalMode) return (await store().insert(table, row)) as unknown as Row<T>;
   const { data, error } = await client().from(table).insert(row).select().single();
   fail(error);
   return data as Row<T>;
@@ -87,13 +103,13 @@ export async function updateRow<T extends TableName>(
   id: string,
   patch: Partial<Row<T>>
 ): Promise<void> {
-  if (isLocalMode) return callSqlite('update', table, id, patch);
+  if (isLocalMode) return store().update(table, id, patch);
   const { error } = await client().from(table).update(patch).eq('id', id);
   fail(error);
 }
 
 export async function deleteRow(table: TableName, id: string): Promise<void> {
-  if (isLocalMode) return callSqlite('remove', table, id);
+  if (isLocalMode) return store().remove(table, id);
   const { error } = await client().from(table).delete().eq('id', id);
   fail(error);
 }
@@ -108,7 +124,7 @@ export async function restoreAll(data: AllData): Promise<void> {
       return rest;
     });
   }
-  if (isLocalMode) return callSqlite('restore', rows);
+  if (isLocalMode) return store().restore(rows);
   for (const table of TABLES) {
     if (!rows[table].length) continue;
     const { error } = await client().from(table).upsert(rows[table]);
@@ -176,9 +192,3 @@ export async function applyPendingCopy(): Promise<string | null> {
     return `Couldn't copy your previous data yet (${(ex as Error).message}). It will retry on next load.`;
   }
 }
-
-/** Serialises data (from any backend) into the bytes of a standalone .sqlite file. */
-export const dataToSqliteFile = (data: AllData) => callSqlite<Uint8Array>('buildFile', data);
-
-/** Reads the rows out of a .sqlite file produced by dataToSqliteFile / "Download database". */
-export const sqliteFileToData = (bytes: Uint8Array) => callSqlite<AllData>('readFile', bytes);

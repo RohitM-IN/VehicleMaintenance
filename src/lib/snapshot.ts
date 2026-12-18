@@ -6,8 +6,8 @@ const MAX_CHARS = 1_500_000;
 
 /**
  * The last data the app read, kept so a returning user sees their vehicle on the very first frame
- * (DESIGN.md S11: "cached data shown first") instead of waiting for the SQLite WebAssembly module
- * to load and open. The real read still happens right after and replaces it. On-device mode only.
+ * (DESIGN.md S11: "cached data shown first") instead of waiting for the database
+ * to open. The real read still happens right after and replaces it. On-device mode only.
  */
 export function loadSnapshot(): AllData | null {
   try {

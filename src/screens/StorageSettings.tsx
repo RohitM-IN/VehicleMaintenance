@@ -12,13 +12,13 @@ const REQUIRED_COLUMNS: Record<string, string> = {
   reminders: 'id,vehicle_id,title,interval_km,interval_months,last_done_date,last_done_odometer,notes,created_at',
 };
 
-/** Chooses where data lives: on this device (SQLite) or in the user's own Supabase project. */
+/** Chooses where data lives: on this device (IndexedDB) or in the user's own Supabase project. */
 export default function StorageSettings() {
   const saved = loadConfig();
   const [backend, setBackend] = useState<BackendKind>(saved.backend);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
-  const switching = backend !== (isLocalMode ? 'sqlite' : 'supabase');
+  const switching = backend !== (isLocalMode ? 'local' : 'supabase');
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -69,12 +69,12 @@ export default function StorageSettings() {
           value={backend}
           onChange={setBackend}
           options={[
-            { value: 'sqlite', label: 'This device' },
+            { value: 'local', label: 'This device' },
             { value: 'supabase', label: 'Supabase' },
           ]}
         />
         <p className="form-note">
-          {backend === 'sqlite'
+          {backend === 'local'
             ? 'Private, works offline, no account. Stored in this browser.'
             : 'Sign in and sync across devices, using your own Supabase project.'}
         </p>

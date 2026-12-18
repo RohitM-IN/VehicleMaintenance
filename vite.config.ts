@@ -26,7 +26,4 @@ function preloadFonts(): Plugin {
 
 export default defineConfig({
   plugins: [react(), preloadFonts()],
-  // sqlite-wasm locates its .wasm via import.meta.url, so it must not be pre-bundled.
-  optimizeDeps: { exclude: ['@sqlite.org/sqlite-wasm'] },
-  worker: { format: 'es' },
 });

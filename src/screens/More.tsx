@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import { IconChevronLeft, IconPlus } from '../components/icons';
-import { dataToSqliteFile, isLocalMode, restoreAll, sqliteFileToData, storageStatus, supabase } from '../lib/db';
+import { isLocalMode, restoreAll, storageStatus, supabase } from '../lib/db';
 import { fmtShortDate, today } from '../lib/format';
 import type { AllData, BackupFile, Vehicle } from '../lib/types';
 import { Banner, Button, IconButton, ListGroup, Row, ScreenHeader, Sheet, useToast } from '../ui';
@@ -92,30 +92,16 @@ export function Backup({ data, reload }: { data: AllData; reload: () => Promise<
     download(`vehicle-log-${today()}.csv`, lines.join('\n'), 'text/csv');
   };
 
-  const exportSqlite = async () => {
-    try {
-      download(`vehicle-log-${today()}.sqlite`, await dataToSqliteFile(data), 'application/vnd.sqlite3');
-    } catch (ex) {
-      toast({ message: `Couldn't export the database. ${(ex as Error).message}`, tone: 'error' });
-    }
-  };
-
-  /** Reads a .json backup or .sqlite file and asks before overwriting anything. */
+  /** Reads a .json backup and asks before overwriting anything. */
   const pick = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
     try {
-      let restored: AllData;
-      let when = '';
-      if (/\.json$/i.test(file.name)) {
-        const parsed = JSON.parse(await file.text()) as BackupFile;
-        if (parsed.app !== 'vehicle-log' || !parsed.data) throw new Error('This file is not a Vehicle Log backup.');
-        restored = parsed.data;
-        when = parsed.exported_at.slice(0, 10);
-      } else {
-        restored = await sqliteFileToData(new Uint8Array(await file.arrayBuffer()));
-      }
+      const parsed = JSON.parse(await file.text()) as BackupFile;
+      if (parsed.app !== 'vehicle-log' || !parsed.data) throw new Error('This file is not a Vehicle Log backup.');
+      const restored: AllData = parsed.data;
+      const when = parsed.exported_at.slice(0, 10);
       const summary = Object.entries(restored)
         .map(([k, v]) => `${v.length} ${k.replace('_', ' ')}`)
         .join(', ');
@@ -152,14 +138,13 @@ export function Backup({ data, reload }: { data: AllData; reload: () => Promise<
               : 'Your data lives in your Supabase project. You can also run the scheduled backup script (see the README).'
           }
         >
-          <Row title="Database" subtitle="SQLite file" onPress={exportSqlite} />
           <Row title="Backup" subtitle="JSON, restorable here" onPress={exportJson} />
           <Row title="Spreadsheet" subtitle="CSV of fuel and service" onPress={exportCsv} />
         </ListGroup>
         <ListGroup header="Restore" footer="Matching entries are overwritten. Nothing is deleted.">
-          <Row title="Restore from file" subtitle=".sqlite or .json" onPress={() => input.current?.click()} chevron />
+          <Row title="Restore from file" subtitle="JSON backup" onPress={() => input.current?.click()} chevron />
         </ListGroup>
-        <input ref={input} type="file" accept=".sqlite,.sqlite3,.db,application/json,.json" hidden onChange={pick} />
+        <input ref={input} type="file" accept="application/json,.json" hidden onChange={pick} />
       </div>
 
       <Sheet open={pending !== null} onClose={() => setPending(null)} title="Restore backup" detents={['medium']}>

@@ -3,7 +3,7 @@ import type { Session } from '@supabase/supabase-js';
 import { IconBell, IconCar, IconChart, IconChevronDown, IconHome, IconList, IconMore } from './components/icons';
 import { currentOdometer, reminderStatus } from './lib/calc';
 import { today } from './lib/format';
-import { applyPendingCopy, initDb, isLocalMode, listAll, storageStatus, supabase } from './lib/db';
+import { applyPendingCopy, initDb, isLocalMode, listAll, onExternalChange, storageStatus, supabase } from './lib/db';
 import { loadSnapshot, saveSnapshot } from './lib/snapshot';
 import type { AllData, Vehicle } from './lib/types';
 import Home from './screens/Home';
@@ -211,6 +211,12 @@ function Root() {
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, [signedIn, dbReady, reload]);
+
+  // On-device mode: another tab wrote something, so show it here too.
+  useEffect(() => {
+    if (!isLocalMode || !dbReady) return;
+    return onExternalChange(() => void reload());
+  }, [dbReady, reload]);
 
   // System back / edge swipe: follow the hash.
   useEffect(() => {
@@ -422,15 +428,9 @@ function Root() {
           {(isLocalMode && !storageStatus.persistent) || (!isLocalMode && !online) || notice || error ? (
             <div className="banners">
               {isLocalMode && !storageStatus.persistent && (
-                storageStatus.locked ? (
-                  <Banner tone="warning" action={{ label: 'Retry', onPress: () => window.location.reload() }}>
-                    Vehicle Log is open in another tab or window, so this copy can't save your data. Close the other one, then retry.
-                  </Banner>
-                ) : (
-                  <Banner tone="warning" action={{ label: 'Back up now', onPress: () => navigate({ tab: 'more', sub: 'backup' }) }}>
-                    This browser can't save data on this device, so changes are lost when you close the app. Back up to keep them.
-                  </Banner>
-                )
+                <Banner tone="warning" action={{ label: 'Back up now', onPress: () => navigate({ tab: 'more', sub: 'backup' }) }}>
+                  This browser can't save data on this device, so changes are lost when you close the app. Back up to keep them.
+                </Banner>
               )}
               {!isLocalMode && !online && <Banner tone="offline">You're offline. Changes can't be saved until you reconnect.</Banner>}
               {notice && (

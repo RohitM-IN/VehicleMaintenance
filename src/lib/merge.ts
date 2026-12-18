@@ -18,7 +18,7 @@ const IGNORED_FIELDS = new Set(['user_id', 'created_at']);
 function norm(v: unknown): string {
   if (v === null || v === undefined || v === '') return '';
   if (typeof v === 'boolean') return v ? '1' : '0';
-  // SQLite returns REAL, Postgres numeric may come back as number or string: compare numerically.
+  // Postgres numeric may come back as number or string: compare numerically.
   if (typeof v === 'number' || (typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)))) {
     return String(Number(v));
   }

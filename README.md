@@ -6,12 +6,12 @@
 
 **Fuel, mileage, services, expenses and maintenance reminders for all your vehicles, in one installable app.**
 
-Works offline with on-device SQLite, or syncs through your own free Supabase project.
+Works offline with on-device IndexedDB, or syncs through your own free Supabase project.
 
 ![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.6-3178C6?logo=typescript&logoColor=white)
 ![Vite](https://img.shields.io/badge/Vite-5-646CFF?logo=vite&logoColor=white)
-![SQLite](https://img.shields.io/badge/SQLite-WASM-003B57?logo=sqlite&logoColor=white)
+![IndexedDB](https://img.shields.io/badge/IndexedDB-on--device-4285F4?logo=googlechrome&logoColor=white)
 ![Supabase](https://img.shields.io/badge/Supabase-optional-3ECF8E?logo=supabase&logoColor=white)
 ![PWA](https://img.shields.io/badge/PWA-installable-5A0FC8?logo=pwa&logoColor=white)
 
@@ -30,7 +30,7 @@ Works offline with on-device SQLite, or syncs through your own free Supabase pro
 | 🔧 **Service & expenses** | Services, repairs, tyres, insurance, tax/registration, cleaning and more, each with a category, vendor and notes. |
 | 🔔 **Reminders** | Due by distance, by time, or whichever comes first (for example oil every 10,000 km or 12 months). Logging a service can reset the reminders it covers. An overdue badge appears on the nav. |
 | 📊 **Reports** | Monthly spend (chart or table), spend by category, and the fuel-efficiency trend. |
-| 💾 **Backups** | Export and restore as `.sqlite`, JSON or CSV from the app, plus a scheduled backup script for Windows. |
+| 💾 **Backups** | Export as JSON or CSV and restore from JSON from the app, plus a scheduled backup script for Windows. |
 | 📱 **Installable PWA** | Add it to your home screen and it opens full screen like a native app. The layout adapts from phone to desktop. |
 | 🔒 **Private by default** | Nothing leaves your device unless you connect your own Supabase project. |
 
@@ -56,7 +56,7 @@ Optional: copy `.env.example` to `.env.local` to set `VITE_CURRENCY`, the displa
 ```mermaid
 flowchart LR
     App["Vehicle Log (React PWA)"] --> Mode{"Settings → Storage"}
-    Mode -->|Default| Local[("On-device SQLite<br/>sqlite-wasm + OPFS")]
+    Mode -->|Default| Local[("On-device IndexedDB")]
     Mode -->|Your own project| Cloud[("Supabase Postgres<br/>row-level security")]
 ```
 
@@ -64,14 +64,14 @@ flowchart LR
 |---|---|---|
 | Account needed | No | Yes (your own free project) |
 | Sync between devices | No | Yes |
-| Where data is stored | Browser origin-private file system | Your Supabase database |
-| Good to know | Per browser profile. Clearing site data deletes it. Only one tab can open the database at a time. | Free projects pause after about a week of inactivity. |
+| Where data is stored | Browser IndexedDB | Your Supabase database |
+| Good to know | Per browser profile. Clearing site data deletes it. Works in multiple tabs at once. | Free projects pause after about a week of inactivity. |
 
 Supabase credentials are **never baked into the build**. Each person enters their own project URL and anon key in
 **Settings → Storage**, so no rebuild is needed. When you switch storage, the app can copy your data across and
 handles conflicts.
 
-**Settings → Backup & restore** downloads your data as `.sqlite`, JSON or CSV, and restores from `.sqlite` or JSON
+**Settings → Backup & restore** downloads your data as JSON or CSV, and restores from JSON
 into either storage.
 
 <details>
@@ -143,7 +143,7 @@ Supabase project from pausing.
 ## 🧱 Tech stack
 
 - **UI:** React 18 + TypeScript, bundled with Vite
-- **On-device storage:** `@sqlite.org/sqlite-wasm` in a Web Worker, persisted to the origin-private file system
+- **On-device storage:** IndexedDB (works in several tabs at once)
 - **Cloud storage (optional):** Supabase (Postgres, auth and row-level security)
 - **Offline and install:** service worker and web app manifest
 - **Tests:** Vitest
@@ -157,9 +157,9 @@ Supabase project from pausing.
 │   ├── components/          # Overview, Fuel, Service, Reminders, Reports, Settings views
 │   └── lib/
 │       ├── calc.ts          # Efficiency, reminder status and cost maths (unit-tested)
-│       ├── db.ts            # Data access: on-device SQLite or Supabase
+│       ├── db.ts            # Data access: on-device IndexedDB or Supabase
 │       ├── merge.ts         # Conflict handling when copying data between storages
-│       ├── sqlite/          # sqlite-wasm client, worker and store
+│       ├── idb/             # IndexedDB store
 │       └── types.ts         # Vehicle, FuelLog, ServiceLog, Reminder, backup format
 ├── supabase/schema.sql      # Tables and row-level security
 ├── scripts/
