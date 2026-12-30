@@ -115,10 +115,7 @@ export function ReminderForm({ scope, row }: { scope: VehicleScope; row?: Remind
             variant="destructive"
             fullWidth
             disabled={form.busy}
-            onClick={() => {
-              close();
-              void act.deleteReminder(row);
-            }}
+            onClick={() => act.deleteReminder(row)}
           >
             Delete reminder
           </Button>

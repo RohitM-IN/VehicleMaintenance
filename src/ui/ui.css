@@ -943,7 +943,7 @@ button.ui-row:disabled {
   max-height: calc(100dvh - 80px);
   border-radius: var(--radius-dialog);
 }
-.ui-sheet > form {
+.ui-sheet form {
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -1656,7 +1656,7 @@ kbd {
     animation-iteration-count: infinite !important;
   }
 }
-.ui-sheet > form[hidden] {
+.ui-sheet form[hidden] {
   display: none;
 }
 .ui-sheet-dialog .ui-sheet-discard {

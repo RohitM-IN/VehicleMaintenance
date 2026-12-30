@@ -352,13 +352,18 @@ async function smoke() {
     await s.ev(`document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))`); await sleep(500);
     check('menu closes on Escape', await s.ev(`!document.querySelector('[role=menu]')`));
 
-    // 7. swipe left deletes, Undo restores
+    // 7. swipe left asks, Keep keeps, Delete deletes, Undo restores
     const header = () => s.ev(`document.querySelector('.hero-sub')?.innerText`);
     const before = await s.ev(`document.querySelectorAll('.ui-row-item').length`);
     const h0 = await header();
     const r1 = await rect('button.ui-row');
     await drag(r1.r - 30, r1.y, r1.l + 20, r1.y);
     await sleep(1500);
+    check('swipe asks before deleting', /Delete this fill-up\?/.test((await text('[role=dialog]')) || '') && (await header()) === h0, await text('[role=dialog]'));
+    await clickText(s.ev, 'Keep', "document.querySelector('[role=dialog]')"); await sleep(900);
+    check('Keep leaves the entry', (await s.ev(`!document.querySelector('[role=dialog]')`)) && (await header()) === h0);
+    await drag(r1.r - 30, r1.y, r1.l + 20, r1.y); await sleep(1500);
+    await clickText(s.ev, 'Delete', "document.querySelector('[role=dialog]')"); await sleep(1500);
     const h1 = await header();
     check('swipe-delete removes the entry', h0 !== h1 && /59 fill-ups/.test(h1), h0 + ' -> ' + h1);
     check('Undo toast appears', /deleted/i.test((await text('.ui-toast')) || ''), await text('.ui-toast'));
@@ -637,6 +642,31 @@ async function backTest() {
     await back(); await is('one Back closes that sheet', { hash: '#home/reminders', sheet: false });
     await back(); await is('and one more goes Home', { hash: '#home' });
 
+    // The delete question, over a form with unsaved input
+    await bell(); await s.ev(`document.querySelector('button.ui-row').click()`); await sleep(800);
+    await clickText(s.ev, 'Delete', "document.querySelector('[role=dialog]')"); await sleep(700);
+    const shownTitle = () => s.ev(`[...document.querySelectorAll('[role=dialog] h2')].find(e=>e.offsetParent)?.innerText`);
+    check('Delete in the details asks', (await shownTitle()) === 'Delete this reminder?', await shownTitle());
+    check('the question has the focus', await s.ev(`document.querySelector('[role=dialog]').contains(document.activeElement)`));
+    await clickText(s.ev, 'Keep', "document.querySelector('[role=dialog]')"); await sleep(700);
+    check('Keep returns to the details', (await shownTitle()) !== 'Delete this reminder?', await shownTitle());
+    await clickText(s.ev, 'Delete', "document.querySelector('[role=dialog]')"); await sleep(700);
+    await back(); await is('Back on the question closes it', { hash: '#home/reminders', sheet: false });
+    const count = () => s.ev(`document.querySelectorAll('.ui-row-item').length`);
+    const n0 = await count();
+    await s.ev(`document.querySelector('button.ui-row').click()`); await sleep(800);
+    await clickText(s.ev, 'Edit', "document.querySelector('[role=dialog]')"); await sleep(700);
+    await type('title', 'Oil'); await clickText(s.ev, 'Delete reminder', "document.querySelector('[role=dialog]')"); await sleep(700);
+    await clickText(s.ev, 'Keep', "document.querySelector('[role=dialog]')"); await sleep(700);
+    check('Keep returns to the form with what was typed', (await s.ev(`(()=>{const e=document.querySelector('[role=dialog] [name=title]');return e?.offsetParent&&e.value})()`)) === 'Oil');
+    await clickText(s.ev, 'Delete reminder', "document.querySelector('[role=dialog]')"); await sleep(700);
+    await clickText(s.ev, 'Delete', "document.querySelector('[role=dialog]')"); await sleep(1500);
+    await is('Delete closes the form without asking about changes', { hash: '#home/reminders', sheet: false });
+    check('and removes the reminder', (await count()) === n0 - 1, n0 + ' -> ' + (await count()));
+    await clickText(s.ev, 'Undo'); await sleep(1500);
+    check('Undo brings it back', (await count()) === n0);
+    await back(); await is('and Back goes Home', { hash: '#home' });
+
     // A form that also changes the screen when it is saved
     await s.ev(`${tabBtn('More')}.click()`); await sleep(700); await clickText(s.ev, 'Vehicles1'); await sleep(900);
     await is('on Vehicles', { hash: '#more/vehicles' });
@@ -710,8 +740,10 @@ async function desktopSmoke() {
     check('Edit in the inspector opens the dialog (centred on desktop)', await s.ev(`!!document.querySelector('.ui-sheet-dialog')`));
     await s.ev(`document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))`); await sleep(700);
     const rows0 = await s.ev(`document.querySelectorAll('.ui-table tbody tr').length`);
-    await s.ev(`[...document.querySelectorAll('.ui-inspector .ui-btn')].find(b=>b.textContent.trim()==='Delete').click()`); await waitFor(s.ev, `document.querySelectorAll('.ui-table tbody tr').length === ${rows0 - 1} && !!document.querySelector('.ui-toast')`);
-    check('Delete in the inspector removes the row, with Undo', (await s.ev(`document.querySelectorAll('.ui-table tbody tr').length`)) === rows0 - 1 && /deleted/i.test((await text('.ui-toast')) || ''));
+    await s.ev(`[...document.querySelectorAll('.ui-inspector .ui-btn')].find(b=>b.textContent.trim()==='Delete').click()`); await sleep(700);
+    check('Delete in the inspector asks first', /Delete this/.test((await text('[role=dialog]')) || '') && (await s.ev(`document.querySelectorAll('.ui-table tbody tr').length`)) === rows0);
+    await clickText(s.ev, 'Delete', "document.querySelector('[role=dialog]')"); await waitFor(s.ev, `document.querySelectorAll('.ui-table tbody tr').length === ${rows0 - 1} && !!document.querySelector('.ui-toast')`);
+    check('confirming removes the row, with Undo', (await s.ev(`document.querySelectorAll('.ui-table tbody tr').length`)) === rows0 - 1 && /deleted/i.test((await text('.ui-toast')) || ''));
     await s.ev(`[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Undo').click()`); await waitFor(s.ev, `document.querySelectorAll('.ui-table tbody tr').length === ${rows0}`);
     check('Undo brings it back', (await s.ev(`document.querySelectorAll('.ui-table tbody tr').length`)) === rows0);
     await key('r'); await sleep(1100);

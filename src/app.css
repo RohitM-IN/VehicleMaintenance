@@ -784,3 +784,10 @@ body,
     gap: 28px;
   }
 }
+/* What the sheet shows, kept as it was while a delete question covers it. */
+.sheet-task {
+  display: contents;
+}
+.sheet-task[hidden] {
+  display: none;
+}

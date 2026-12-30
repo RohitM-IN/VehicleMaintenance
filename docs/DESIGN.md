@@ -80,7 +80,7 @@ When this spec doesn't cover a case, decide with these, in this order.
 3. Every motion has a cause. Animation shows where something came from, where it went, or what changed. No idle bouncing, no entrance animations on every scroll.
 4. Respond instantly, finish gracefully. Feedback starts in under 16 ms; the full transition can take 300–500 ms because the user already knows it worked.
 5. Hierarchy through restraint. One primary action per screen. One accent color. Emphasis comes from size, weight and space before color.
-6. Forgiving. Undo beats confirmation. Swipes can be cancelled halfway. Destructive actions are reversible for at least a few seconds.
+6. Forgiving. Deleting an entry asks first and can still be undone; for everything else, undo beats confirmation. Swipes can be cancelled halfway. Destructive actions are reversible for at least a few seconds.
 7. Consistent to the pixel. Same thing, same look, same motion, everywhere. Inconsistency is the fastest way to look unfinished.
 8. Detail where hands and eyes land. Spend polish budget on the moments users repeat daily: the main list, the primary button, the pull-to-refresh, the completion moment. A delightful finish on a daily action beats an elaborate onboarding.
 Identity: borrow the craft, not the look
@@ -425,7 +425,7 @@ Rules: never fire a haptic for scrolling, navigation pushes or plain taps on lin
 Every interactive component defines all of these, visually distinct: default, pressed, focused (keyboard/switch control ring, 2 pt accent outline offset 2 pt), hover (pointer devices only), selected, disabled (40% opacity, no press response), loading (content replaced in place by a spinner or progress, width fixed so nothing shifts).
 6.5 Optimistic and forgiving
 • Apply the user's change in the UI immediately; sync in the background; roll back with an explanation only if it fails.
-• Replace "Are you sure?" dialogs with an undo toast (5 s) for anything reversible. Keep confirmations only for irreversible, high-cost actions, and name the consequence on the button ("Delete 12 photos", not "OK").
+• Replace "Are you sure?" dialogs with an undo toast (5 s) for anything reversible. Exception (owner's decision, 30 Dec 2026): deleting a fill-up, service or reminder asks first ("Delete this fill-up?" Keep / Delete) and still offers Undo. Otherwise keep confirmations only for irreversible, high-cost actions, and name the consequence on the button ("Delete 12 photos", not "OK").
 • Preserve state: scroll position, form drafts, selected tab, and expanded sections survive navigation and app relaunch.
 7. Component standards
 Each component is built once, with every state from 6.4, and reused everywhere. Specs below set the behavior and the quality floor; dimensions and styling follow the app's own identity as long as they stay consistent.

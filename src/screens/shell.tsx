@@ -23,6 +23,9 @@ export type Task =
   | { view: 'done'; row: Reminder }
   | { view: 'vehicle'; row?: Vehicle };
 
+/** A stored entry waiting for a yes before it is deleted. */
+export type Removal = { table: 'fuel_logs'; row: FuelLog } | { table: 'service_logs'; row: ServiceLog } | { table: 'reminders'; row: Reminder };
+
 export interface ShellApi {
   /** Vehicle switch and reminders bell, at the top of the main screens. Hidden on desktop (the sidebar has both). */
   topBar: ReactNode;
@@ -36,6 +39,10 @@ export interface ShellApi {
   /** Opens the sheet, or changes what an open one shows. */
   open: (task: Task) => void;
   close: () => void;
+  /** Asks before deleting an entry, over whatever the sheet shows. */
+  askDelete: (removal: Removal) => void;
+  /** "Keep": back to what the sheet showed, or closes it when the question was all there was. */
+  keep: () => void;
   /** Shows an entry's details: in the side panel where there is room, otherwise in the sheet. */
   show: (kind: EntryKind | 'reminder', id: string) => void;
   /** The entry in the side panel; null means the first one. */

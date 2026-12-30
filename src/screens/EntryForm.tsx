@@ -168,10 +168,7 @@ function FuelFields({ scope, log, hidden }: { scope: VehicleScope; log?: FuelLog
           variant="destructive"
           fullWidth
           disabled={form.busy}
-          onClick={() => {
-            close();
-            void act.deleteFuel(log);
-          }}
+          onClick={() => act.deleteFuel(log)}
         >
           Delete fill-up
         </Button>
@@ -304,10 +301,7 @@ function ServiceFields({ scope, log, hidden }: { scope: VehicleScope; log?: Serv
           variant="destructive"
           fullWidth
           disabled={form.busy}
-          onClick={() => {
-            close();
-            void act.deleteService(log);
-          }}
+          onClick={() => act.deleteService(log)}
         >
           Delete entry
         </Button>

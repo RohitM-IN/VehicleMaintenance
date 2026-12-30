@@ -18,7 +18,7 @@ The app. It was built from these mockups and has moved on since:
 
 - **Colours, type, spacing, motion:** `src/design/tokens.ts`. Some greys and ambers there differ slightly from the mockups.
 - **Components:** `npm run dev`, then open `/#gallery`.
-- **Only in the app:** More > Units, the back swipe, pulling sheets down, sliding a finger along charts, and entries that need checking under More > Storage.
+- **Only in the app:** More > Units, the back swipe, pulling sheets down, sliding a finger along charts, the question before deleting an entry, and entries that need checking under More > Storage.
 
 Use the mockups to design something new or try a bigger change. For a small change to an existing screen, work in the app.
 

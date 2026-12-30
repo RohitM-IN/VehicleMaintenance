@@ -1,13 +1,13 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { IconDrop, IconFuel, IconHammer, IconReceipt, IconShield, IconSparkle, IconTag, IconTrash, IconTyre, IconWrench, IconCheck } from '../components/icons';
 import { currentOdometer, reminderProgress, reminderStatus, type FuelRow, type ReminderStatus } from '../lib/calc';
 import { deleteRow, restoreAll, updateRow } from '../lib/db';
 import { dueDate, dueDistance, dueText } from '../lib/due';
 import { fmtCost, fmtKm, fmtMileage, fmtRate, fmtShortDate, fmtVolume, today } from '../lib/format';
 import { perVolume, volumeName } from '../lib/units';
-import type { AllData, FuelLog, Reminder, ServiceLog, TableName, Tables, Vehicle } from '../lib/types';
-import { Button, DetailBody, DetailHead, Ring, Row, SheetBody, SheetHead, useCompletion, useSheet, useToast, type DetailProps, type RingTone, type RowProps, type ToastInput } from '../ui';
-import { useShell } from './shell';
+import type { AllData, FuelLog, Reminder, ServiceLog, Vehicle } from '../lib/types';
+import { Banner, Button, DetailBody, DetailHead, Ring, Row, SheetBody, SheetHead, useCompletion, useSheet, useToast, type DetailProps, type RingTone, type RowProps } from '../ui';
+import { useShell, type Removal } from './shell';
 
 /** Everything a vehicle-scoped screen needs. */
 export interface VehicleScope {
@@ -47,42 +47,86 @@ function reminderCategory(title: string): string {
 
 /* ---------------------------------------------------------------- deleting, marking done */
 
+const REMOVAL_TEXT: Record<Removal['table'], { ask: string; done: string }> = {
+  fuel_logs: { ask: 'Delete this fill-up?', done: 'Fill-up deleted' },
+  service_logs: { ask: 'Delete this entry?', done: 'Entry deleted' },
+  reminders: { ask: 'Delete this reminder?', done: 'Reminder deleted' },
+};
+
+function removalFacts(x: Removal): Pick<DetailProps, 'media' | 'subtitle'> {
+  if (x.table === 'fuel_logs') return { media: round(<IconFuel />), subtitle: `${fmtShortDate(x.row.date)} · ${fmtCost(Number(x.row.total_cost))}` };
+  if (x.table === 'service_logs') return { media: round(<CategoryIcon category={x.row.category} />), subtitle: `${x.row.title} · ${fmtShortDate(x.row.date)}` };
+  return { media: round(<CategoryIcon category={reminderCategory(x.row.title)} />), subtitle: x.row.title };
+}
+
 /**
- * Deletes a row right away and offers Undo for 5 s (DESIGN.md S6.5: undo beats "Are you sure?").
- * Undo upserts the same row back by id, so nothing is lost even if the page closes in between.
+ * Asks before deleting an entry, then offers Undo for 5 s as well.
+ * Undo upserts the same row back by id.
  */
-async function deleteWithUndo<T extends Exclude<TableName, 'vehicles'>>(table: T, row: Tables[T], message: string, toast: (t: ToastInput) => void, reload: () => Promise<void>) {
-  try {
-    await deleteRow(table, row.id);
-  } catch (e) {
-    toast({ message: `Couldn't delete it. ${(e as Error).message}`, tone: 'error' });
-    return;
-  }
-  await reload();
-  toast({
-    message,
-    action: {
-      label: 'Undo',
-      onPress: async () => {
-        await restoreAll({ ...EMPTY_DATA, [table]: [row] });
-        await reload();
+export function DeleteEntry({ removal }: { removal: Removal }) {
+  const { close, keep, reload } = useShell();
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const { table, row } = removal;
+  const { ask, done } = REMOVAL_TEXT[table];
+
+  const remove = async () => {
+    setBusy(true);
+    setFailure(null);
+    try {
+      await deleteRow(table, row.id);
+    } catch (e) {
+      setFailure((e as Error).message);
+      setBusy(false);
+      return;
+    }
+    close();
+    await reload();
+    toast({
+      message: done,
+      action: {
+        label: 'Undo',
+        onPress: async () => {
+          await restoreAll({ ...EMPTY_DATA, [table]: [row] });
+          await reload();
+        },
       },
-    },
-  });
+    });
+  };
+
+  return (
+    <SheetDetail
+      title={ask}
+      {...removalFacts(removal)}
+      actions={
+        <>
+          <Button variant="secondary" disabled={busy} onClick={keep}>
+            Keep
+          </Button>
+          <Button variant="destructive" loading={busy} disabled={busy} onClick={() => void remove()}>
+            Delete
+          </Button>
+        </>
+      }
+    >
+      {failure && <Banner tone="error">Couldn't delete it. {failure}</Banner>}
+    </SheetDetail>
+  );
 }
 
 /** Strips the figures the app works out, so Undo writes back exactly the stored row. */
 const storedFuel = ({ efficiency: _e, distance: _d, ...row }: FuelLog & Partial<FuelRow>): FuelLog => row;
 
-/** Delete and mark-done, each with its toast and Undo. */
+/** Delete (asks first) and mark-done, each with its toast and Undo. */
 export function useEntryActions() {
-  const { reload, scope } = useShell();
+  const { reload, scope, askDelete } = useShell();
   const toast = useToast();
   const celebrate = useCompletion();
   return {
-    deleteFuel: (r: FuelLog) => deleteWithUndo('fuel_logs', storedFuel(r), 'Fill-up deleted', toast, reload),
-    deleteService: (r: ServiceLog) => deleteWithUndo('service_logs', r, 'Entry deleted', toast, reload),
-    deleteReminder: (r: Reminder) => deleteWithUndo('reminders', r, 'Reminder deleted', toast, reload),
+    deleteFuel: (r: FuelLog) => askDelete({ table: 'fuel_logs', row: storedFuel(r) }),
+    deleteService: (r: ServiceLog) => askDelete({ table: 'service_logs', row: r }),
+    deleteReminder: (r: Reminder) => askDelete({ table: 'reminders', row: r }),
     /** Stamps a date and reading on a reminder (now, by default), plays the completion moment, and offers Undo. */
     markDone: async (r: Reminder, date = today(), odometer = scope ? odometerOf(scope) : null) => {
       const previous = { last_done_date: r.last_done_date ?? null, last_done_odometer: r.last_done_odometer ?? null };
@@ -139,7 +183,7 @@ function ReminderRing({ r, s }: StatusRow) {
   );
 }
 
-/** A reminder in a list: ring, due line, and Done once it is overdue. Swipe right marks it done, left deletes. */
+/** A reminder in a list: ring, due line, and Done once it is overdue. Swipe right marks it done, left asks to delete. */
 export function ReminderRow({ r, s, selected, onPress }: StatusRow & Pick<RowProps, 'selected' | 'onPress'>) {
   const shell = useShell();
   const act = useEntryActions();
@@ -161,7 +205,7 @@ export function ReminderRow({ r, s, selected, onPress }: StatusRow & Pick<RowPro
       menu={[
         { label: 'Mark done today', onSelect: () => void act.markDone(r) },
         { label: 'Edit', onSelect: () => shell.open({ view: 'reminder', row: r }) },
-        { label: 'Delete', destructive: true, onSelect: () => void act.deleteReminder(r) },
+        { label: 'Delete', destructive: true, onSelect: () => act.deleteReminder(r) },
       ]}
       swipe={{
         leading: { label: 'Done', icon: <IconCheck size={20} />, tone: 'positive', onCommit: () => act.markDone(r) },
@@ -172,11 +216,11 @@ export function ReminderRow({ r, s, selected, onPress }: StatusRow & Pick<RowPro
 }
 
 /** Edit and Delete for a fill-up or service, as a long-press menu and a swipe. */
-export function entryRowActions(edit: () => void, remove: () => Promise<void>): Pick<RowProps, 'menu' | 'swipe'> {
+export function entryRowActions(edit: () => void, remove: () => void): Pick<RowProps, 'menu' | 'swipe'> {
   return {
     menu: [
       { label: 'Edit', onSelect: edit },
-      { label: 'Delete', destructive: true, onSelect: () => void remove() },
+      { label: 'Delete', destructive: true, onSelect: remove },
     ],
     swipe: { trailing: { label: 'Delete', icon: <IconTrash size={20} />, tone: 'destructive', onCommit: remove } },
   };
@@ -187,11 +231,11 @@ export function entryRowActions(edit: () => void, remove: () => Promise<void>): 
 export const round = (icon: ReactNode) => <span className="ui-row-icon">{icon}</span>;
 const facts = (rows: [string, string | null | undefined | false][]) => rows.filter((r): r is [string, string] => !!r[1]).map(([label, value]) => ({ label, value }));
 
-/** Builds what a detail sheet or panel shows for one entry. `leave` closes the sheet first when there is one. */
-export function useDetails(leave: () => void = () => {}) {
+/** Builds what a detail sheet or panel shows for one entry. */
+export function useDetails() {
   const shell = useShell();
   const act = useEntryActions();
-  const buttons = (edit: () => void, remove: () => Promise<void>, done?: () => void) => (
+  const buttons = (edit: () => void, remove: () => void, done?: () => void) => (
     <>
       {done && (
         <Button variant="primary" onClick={done}>
@@ -201,13 +245,7 @@ export function useDetails(leave: () => void = () => {}) {
       <Button variant="secondary" onClick={edit}>
         Edit
       </Button>
-      <Button
-        variant="destructive"
-        onClick={() => {
-          leave();
-          void remove();
-        }}
-      >
+      <Button variant="destructive" onClick={remove}>
         Delete
       </Button>
     </>

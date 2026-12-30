@@ -14,8 +14,8 @@ import { DoneForm, ReminderForm } from './screens/ReminderForm';
 import Reminders from './screens/Reminders';
 import { ScreenTransition, type TransitionKind } from './screens/ScreenTransition';
 import { VehicleForm, VehiclePicker } from './screens/VehicleForm';
-import { EMPTY_DATA, SheetDetail, reminderRows, useDetails, vehicleLine, type VehicleScope } from './screens/shared';
-import { ShellProvider, useShell, type EntryKind, type Route, type ShellApi, type Sub, type Tab, type Task } from './screens/shell';
+import { DeleteEntry, EMPTY_DATA, SheetDetail, reminderRows, useDetails, vehicleLine, type VehicleScope } from './screens/shared';
+import { ShellProvider, useShell, type EntryKind, type Removal, type Route, type ShellApi, type Sub, type Tab, type Task } from './screens/shell';
 import {
   AppNav,
   Banner,
@@ -39,6 +39,7 @@ import {
   useIsWide,
   useShortcuts,
   whenLayersClosed,
+  haptic,
   type DetailProps,
 } from './ui';
 import { beginRouteChange, getEnterScroll, savedScroll } from './ui/leaveScroll';
@@ -157,6 +158,8 @@ function Root() {
   }, [nav]);
   const [vehicleId, setVehicleId] = useState<string | null>(remembered(VEHICLE_KEY));
   const [task, setTask] = useState<Task | null>(null);
+  /** The delete question. It covers the task, which stays as it was in case the answer is Keep. */
+  const [removal, setRemoval] = useState<Removal | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [logKind, setLogKindState] = useState<EntryKind>(() => (remembered(LOG_KEY) === 'service' ? 'service' : 'fuel'));
   const [storageSheet, setStorageSheet] = useState(false);
@@ -293,7 +296,17 @@ function Root() {
     setLogKindState(k);
     remember(LOG_KEY, k);
   }, []);
-  const close = useCallback(() => setTask(null), []);
+  const close = useCallback(() => {
+    setTask(null);
+    setRemoval(null);
+  }, []);
+  const askDelete = (r: Removal) => {
+    haptic('warning');
+    // What is about to be covered must not keep the focus; the sheet then takes it.
+    if (task) (document.activeElement as HTMLElement | null)?.blur();
+    setRemoval(r);
+  };
+  const keep = () => setRemoval(null);
   const goReminders = () => navigate({ tab: route.tab, sub: 'reminders' });
 
   /** Rows open their details beside the list where there is a panel, and in the sheet everywhere else. */
@@ -435,7 +448,7 @@ function Root() {
 
   // Beside its menu, a page of More is part of the same screen.
   const pushed = !!route.sub && !(wide && route.sub !== 'reminders');
-  const shell: ShellApi = { topBar, backBar, banners, scope, logKind, setLogKind, open: setTask, close, show, selected, select: setSelected, reload, navigate, back };
+  const shell: ShellApi = { topBar, backBar, banners, scope, logKind, setLogKind, open: setTask, close, askDelete, keep, show, selected, select: setSelected, reload, navigate, back };
 
   return (
     <ShellProvider value={shell}>
@@ -488,17 +501,20 @@ function Root() {
           </ScreenTransition>
         </main>
         <PullToRefresh onRefresh={reload} />
-        <Sheet open={task !== null} onClose={close} label={task && (task.view === 'fuel' || task.view === 'service') && !task.row ? 'Add entry' : undefined}>
+        <Sheet open={task !== null || removal !== null} onClose={close} label={task && (task.view === 'fuel' || task.view === 'service') && !task.row ? 'Add entry' : undefined}>
+          {removal && <DeleteEntry removal={removal} />}
           {task && (
-            <TaskView
-              task={task}
-              data={data}
-              onSelectVehicle={selectVehicle}
-              onCreated={(id) => {
-                selectVehicle(id);
-                navigate({ tab: 'home' });
-              }}
-            />
+            <div className="sheet-task" hidden={removal !== null}>
+              <TaskView
+                task={task}
+                data={data}
+                onSelectVehicle={selectVehicle}
+                onCreated={(id) => {
+                  selectVehicle(id);
+                  navigate({ tab: 'home' });
+                }}
+              />
+            </div>
           )}
         </Sheet>
       </div>
@@ -533,8 +549,7 @@ function TaskView({ task, data, onSelectVehicle, onCreated }: { task: Task; data
 }
 
 function Detail({ kind, id, scope }: { kind: EntryKind | 'reminder'; id: string; scope: VehicleScope }) {
-  const { close } = useShell();
-  const details = useDetails(close);
+  const details = useDetails();
   const find = (): DetailProps | null => {
     if (kind === 'reminder') {
       const row = reminderRows(scope).find((x) => x.r.id === id);
