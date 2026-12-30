@@ -1,16 +1,12 @@
 import { useState, type FormEvent } from 'react';
-import { IconCar } from '../components/icons';
 import { supabase } from '../lib/db';
-import { Banner, Button, Sheet, TextField } from '../ui';
-import StorageSettings from './StorageSettings';
-import { FormStack } from './forms';
+import { Banner, Button, FieldCard, Screen, TextField } from '../ui';
 
 /** Sign in or create an account (Supabase mode only). */
-export default function Auth() {
+export default function Auth({ onStorage }: { onStorage: () => void }) {
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ tone: 'info' | 'error'; text: string } | null>(null);
-  const [storage, setStorage] = useState(false);
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -33,42 +29,43 @@ export default function Auth() {
     else if (mode === 'signup' && !data.session) setMessage({ tone: 'info', text: 'Check your email to confirm the account, then sign in.' });
   }
 
+  const signIn = mode === 'signin';
   return (
-    <main className="auth">
-      <form className="auth-card" noValidate onSubmit={submit}>
-        <span className="auth-mark" aria-hidden="true">
-          <IconCar size={28} />
-        </span>
-        <h1 className="t-title1">Vehicle Log</h1>
-        <p className="auth-sub">{mode === 'signin' ? 'Sign in to sync your vehicles.' : 'Create an account to sync your vehicles.'}</p>
-        <FormStack>
-          <TextField label="Email" name="email" type="email" autoComplete="email" inputMode="email" autoCapitalize="none" autoCorrect="off" enterKeyHint="next" required />
-          <TextField
-            label="Password"
-            name="password"
-            type="password"
-            autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
-            enterKeyHint="go"
-            hint={mode === 'signup' ? 'At least 8 characters' : undefined}
-            required
-          />
+    <main className="app">
+      <Screen
+        center
+        hero={
+          <>
+            <h1 className="wordmark">Vehicle Log</h1>
+            <p className="hero-sub">{signIn ? 'Sign in to sync your vehicles.' : 'Create an account to sync your vehicles.'}</p>
+          </>
+        }
+      >
+        <form noValidate className="stack" onSubmit={submit}>
+          <FieldCard footer={signIn ? undefined : 'At least 8 characters.'}>
+            <TextField stack label="Email" name="email" type="email" autoComplete="email" inputMode="email" autoCapitalize="none" autoCorrect="off" enterKeyHint="next" placeholder="you@example.com" />
+            <TextField stack label="Password" name="password" type="password" autoComplete={signIn ? 'current-password' : 'new-password'} enterKeyHint="go" placeholder="Password" />
+          </FieldCard>
           {message && <Banner tone={message.tone}>{message.text}</Banner>}
           <Button type="submit" size="large" fullWidth loading={busy}>
-            {mode === 'signin' ? 'Sign in' : 'Create account'}
+            {signIn ? 'Sign in' : 'Create account'}
           </Button>
-        </FormStack>
-        <div className="auth-links">
-          <Button variant="tertiary" onClick={() => setMode(mode === 'signin' ? 'signup' : 'signin')}>
-            {mode === 'signin' ? 'Create an account' : 'I have an account'}
-          </Button>
-          <Button variant="tertiary" onClick={() => setStorage(true)}>
-            Change storage
-          </Button>
-        </div>
-      </form>
-      <Sheet open={storage} onClose={() => setStorage(false)} title="Storage">
-        <StorageSettings />
-      </Sheet>
+          <div className="links">
+            <Button
+              variant="tertiary"
+              onClick={() => {
+                setMode(signIn ? 'signup' : 'signin');
+                setMessage(null);
+              }}
+            >
+              {signIn ? 'Create an account' : 'I have an account'}
+            </Button>
+            <Button variant="tertiary" onClick={onStorage}>
+              Change storage
+            </Button>
+          </div>
+        </form>
+      </Screen>
     </main>
   );
 }

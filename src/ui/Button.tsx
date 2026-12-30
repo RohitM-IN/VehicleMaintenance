@@ -1,6 +1,5 @@
 import type { ButtonHTMLAttributes, MouseEvent, ReactNode } from 'react';
 import { haptic, type HapticKind } from './haptics';
-import { usePress } from './press';
 
 export function Spinner({ label }: { label?: string }) {
   return (
@@ -19,9 +18,12 @@ export function Spinner({ label }: { label?: string }) {
 }
 
 export interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'className'> {
-  /** primary: filled accent (one per screen). secondary: tinted. tertiary: label only. destructive: the destructive action itself. */
-  variant?: 'primary' | 'secondary' | 'tertiary' | 'destructive';
-  /** large = 50, regular = 44. */
+  /**
+   * primary: the one main button of a form. action: small filled pill (Done, Add). secondary: quiet pill.
+   * destructive: quiet pill with a red label. tertiary: label only.
+   */
+  variant?: 'primary' | 'action' | 'secondary' | 'tertiary' | 'destructive';
+  /** large = 58, regular = 44. */
   size?: 'large' | 'regular';
   /** Replaces the label with a spinner in place; width stays fixed and the button is disabled. */
   loading?: boolean;
@@ -35,6 +37,7 @@ export interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement
 
 const DEFAULT_HAPTIC: Record<NonNullable<ButtonProps['variant']>, HapticKind | false> = {
   primary: 'impactLight',
+  action: 'impactLight',
   secondary: false,
   tertiary: false,
   destructive: 'warning',
@@ -59,7 +62,6 @@ export function Button({
   ...rest
 }: ButtonProps) {
   const inert = disabled || loading;
-  const press = usePress<HTMLButtonElement>(inert);
   const kind = hapticKind ?? DEFAULT_HAPTIC[variant];
 
   const handleClick = (e: MouseEvent<HTMLButtonElement>) => {
@@ -71,7 +73,6 @@ export function Button({
   return (
     <button
       {...rest}
-      {...press}
       type={type}
       className="ui-btn"
       data-variant={variant}
@@ -100,17 +101,16 @@ export interface IconButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonEle
   /** Required: icon-only controls must be labelled. */
   label: string;
   icon: ReactNode;
-  tone?: 'default' | 'accent' | 'destructive';
+  /** hero: on the navy header. quiet: on a sheet. */
+  tone?: 'hero' | 'quiet';
   haptic?: HapticKind | false;
 }
 
-/** 44 × 44 hit area around a smaller glyph. Press: icon scales to 0.88 and dims to 60%. */
-export function IconButton({ label, icon, tone = 'default', haptic: hapticKind = false, disabled, onClick, type = 'button', ...rest }: IconButtonProps) {
-  const press = usePress<HTMLButtonElement>(disabled);
+/** Round button, at least 44 × 44. Press: icon scales to 0.88 and dims to 60%. */
+export function IconButton({ label, icon, tone = 'quiet', haptic: hapticKind = false, disabled, onClick, type = 'button', ...rest }: IconButtonProps) {
   return (
     <button
       {...rest}
-      {...press}
       type={type}
       className="ui-icon-btn"
       data-tone={tone}

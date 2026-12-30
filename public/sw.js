@@ -1,6 +1,6 @@
 // Minimal service worker: caches the app shell so it opens offline.
 // Data calls to Supabase always go to the network.
-const CACHE = 'vehicle-log-v2';
+const CACHE = 'vehicle-log-v3';
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['/', '/index.html', '/icon.svg', '/manifest.webmanifest'])));

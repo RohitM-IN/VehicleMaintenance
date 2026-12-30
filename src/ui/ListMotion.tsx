@@ -19,11 +19,10 @@ export function LiveBoundary({ children }: { children: ReactNode }) {
 }
 
 /** A list item that eases in, and collapses + fades out with spring.smooth when its row is removed. */
-export function LiveItem({ leading, children }: { leading: boolean; children: ReactNode }) {
+export function LiveItem({ children }: { children: ReactNode }) {
   return (
     <m.li
       className="ui-row-item"
-      data-leading={leading || undefined}
       data-live
       initial={{ opacity: 0, scale: 0.96 }}
       animate={{ opacity: 1, scale: 1, height: 'auto' }}

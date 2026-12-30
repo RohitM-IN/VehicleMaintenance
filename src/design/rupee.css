@@ -1,0 +1,8 @@
+/* Onest has no rupee sign. This is that one glyph (1 KB) cut from Geist (SIL Open Font License 1.1). */
+@font-face {
+  font-family: 'Vehicle Log Rupee';
+  font-display: swap;
+  font-weight: 100 900;
+  src: url(../assets/rupee.woff2) format('woff2-variations');
+  unicode-range: U+20B9;
+}

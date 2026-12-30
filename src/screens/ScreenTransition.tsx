@@ -14,12 +14,14 @@ export function ScreenTransition({
   routeKey,
   kind,
   pushed,
+  under,
   onBack,
   children,
 }: {
   routeKey: string;
   kind: TransitionKind;
   pushed: boolean;
+  under?: () => { screen: ReactNode; scroll: number };
   onBack: () => void;
   children: ReactNode;
 }) {
@@ -32,13 +34,13 @@ export function ScreenTransition({
   }
   if (!animated || !parts) {
     return (
-      <div key={routeKey} className="ui-screen-layer">
+      <div key={routeKey} className="ui-screen-layer ui-tab-in">
         {children}
       </div>
     );
   }
   return (
-    <parts.AnimatedScreens routeKey={routeKey} kind={kind} pushed={pushed} onBack={onBack}>
+    <parts.AnimatedScreens routeKey={routeKey} kind={kind} pushed={pushed} under={under} onBack={onBack}>
       {children}
     </parts.AnimatedScreens>
   );

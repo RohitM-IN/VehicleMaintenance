@@ -1,23 +1,47 @@
 import { createContext, useContext, type ReactNode } from 'react';
-import type { Vehicle } from '../lib/types';
+import type { FuelLog, Reminder, ServiceLog, Vehicle } from '../lib/types';
+import type { VehicleScope } from './shared';
 
 export type Tab = 'home' | 'log' | 'reports' | 'more';
 /** Pushed screens. `reminders` can be opened from any tab (header bell); the rest live under More. */
-export type Sub = 'reminders' | 'vehicles' | 'backup' | 'storage' | 'account';
+export type Sub = 'reminders' | 'vehicles' | 'units' | 'backup' | 'storage' | 'account';
 export interface Route {
   tab: Tab;
   /** A pushed screen on top of the tab. */
   sub?: Sub;
 }
 
+export type EntryKind = 'fuel' | 'service';
+
+/** What the one sheet of the app is showing. A row means editing it; without one it is a new entry. */
+export type Task =
+  | { view: 'vehicles' }
+  | { view: 'fuel'; row?: FuelLog }
+  | { view: 'service'; row?: ServiceLog }
+  | { view: 'detail'; kind: EntryKind | 'reminder'; id: string }
+  | { view: 'reminder'; row?: Reminder }
+  | { view: 'done'; row: Reminder }
+  | { view: 'vehicle'; row?: Vehicle };
+
 export interface ShellApi {
-  /** Compact "current vehicle" button for screen headers; opens the vehicle picker. */
-  vehicleButton: ReactNode;
-  /** Icon-only version for Home, whose large title already is the vehicle name. */
-  switchButton: ReactNode;
-  /** Header bell: opens Reminders as a pushed screen; shows the overdue count. Null with no vehicle. */
-  bellButton: ReactNode;
-  editVehicle: (v: Vehicle | 'new') => void;
+  /** Vehicle switch and reminders bell, at the top of the main screens. Hidden on desktop (the sidebar has both). */
+  topBar: ReactNode;
+  /** Back link for pushed screens. */
+  backBar: ReactNode;
+  /** Offline, not saving, couldn't load… shown first on every screen's sheet. */
+  banners: ReactNode;
+  scope: VehicleScope | null;
+  logKind: EntryKind;
+  setLogKind: (k: EntryKind) => void;
+  /** Opens the sheet, or changes what an open one shows. */
+  open: (task: Task) => void;
+  close: () => void;
+  /** Shows an entry's details: in the side panel where there is room, otherwise in the sheet. */
+  show: (kind: EntryKind | 'reminder', id: string) => void;
+  /** The entry in the side panel; null means the first one. */
+  selected: string | null;
+  select: (id: string | null) => void;
+  reload: () => Promise<void>;
   navigate: (r: Route) => void;
   /** Pops a pushed screen (browser history, so the system back gesture agrees). */
   back: () => void;

@@ -1,66 +1,78 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { AnimatePresence, animate, m, useDragControls, useMotionValue, usePresence, useTransform } from 'motion/react';
-import { breakpoints, spring, springs, fadeMotion } from '../design/tokens';
+import { AnimatePresence, animate, m, useDragControls, useIsPresent, useMotionValue, usePresence, useTransform } from 'motion/react';
+import { breakpoints, fadeMotion, prefersReducedMotion, spring, springs } from '../design/tokens';
+import { useBackToClose } from './backToClose';
 import { Button } from './Button';
 import { haptic } from './haptics';
 import { MotionScope } from './MotionScope';
+import { SheetContext, type SheetApi } from './Sheet';
 import { useMediaQuery } from './useMediaQuery';
 
 export interface SheetProps {
   open: boolean;
-  /** Called after any dismissal (Cancel, scrim tap, Escape, drag down) once unsaved input is resolved. */
+  /** Called after any dismissal (Close, scrim tap, Escape, drag down) once unsaved input is resolved. */
   onClose: () => void;
-  title: string;
-  /** Right-hand header action: the single primary action of the task. */
-  action?: ReactNode;
+  /** Accessible name when the content has no `SheetHead` title. */
+  label?: string;
+  /** `SheetHead`, `SheetBody`, `SheetFoot`, or a form around the last two. */
   children: ReactNode;
-  /** Unsaved input: dismissal asks "Discard changes?" instead of closing silently (S7). */
-  dirty?: boolean;
-  /** Phone only. First entry is where it opens; drag between them. Default: large only. */
-  detents?: readonly ('medium' | 'large')[];
-  cancelLabel?: string;
 }
 
-/** Gap between the top of the screen and a large sheet, so the page behind peeks out. */
-const TOP_GAP = 48;
-const MEDIUM_FRACTION = 0.6;
 const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
 
 /**
- * Bottom sheet with detents on touch-width screens (spring.smooth, drag-to-dismiss with rubber
- * banding and release-velocity hand-off, scrim that follows the drag); centered dialog from 900 px.
- * Focus is trapped while open and restored on close. Replaces `components/Modal`.
+ * Bottom sheet on phones: as tall as its content, up to nearly full height, with drag-to-dismiss
+ * (release velocity is handed to spring.smooth, the scrim follows the drag). Centred dialog from tablet
+ * width. Focus is trapped while open and restored on close.
  */
 export function SheetImpl(props: SheetProps) {
-  const desktop = useMediaQuery(`(min-width: ${breakpoints.desktop}px)`);
+  const wide = useMediaQuery(`(min-width: ${breakpoints.wide}px)`);
   if (typeof document === 'undefined') return null;
   return createPortal(
     <MotionScope>
-      <AnimatePresence>{props.open && (desktop ? <Dialog key="dialog" {...props} /> : <BottomSheet key="sheet" {...props} />)}</AnimatePresence>
+      <AnimatePresence>{props.open && (wide ? <Dialog key="dialog" {...props} /> : <BottomSheet key="sheet" {...props} />)}</AnimatePresence>
     </MotionScope>,
     document.body
   );
 }
 
-function useSheetBehavior(panel: React.RefObject<HTMLElement>, onClose: () => void, dirty: boolean) {
+/** Roughly how long a sheet takes to arrive. */
+const OPEN_MS = 350;
+
+/** Sheets can overlap for a moment (one leaving while the next arrives), so the page lock is counted. */
+let locks = 0;
+let unlocked = '';
+
+function useSheetBehavior(panel: React.RefObject<HTMLElement>, onClose: () => void, open: boolean) {
+  const titleId = useId();
+  const dirty = useRef(new Set<string>());
   const [confirming, setConfirming] = useState(false);
+  const openedAt = useRef(performance.now());
 
   const attemptClose = () => {
-    if (dirty) {
+    if (dirty.current.size) {
       haptic('warning');
       setConfirming(true);
     } else onClose();
   };
   const attemptRef = useRef(attemptClose);
   attemptRef.current = attemptClose;
+  // Back asks first when there is unsaved input; pressed again on that question it means "keep editing".
+  useBackToClose(open, () => {
+    if (confirming) setConfirming(false);
+    else attemptClose();
+    return confirming || dirty.current.size > 0;
+  });
 
   // Scroll lock for the page behind.
   useEffect(() => {
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    if (locks++ === 0) {
+      unlocked = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+    }
     return () => {
-      document.body.style.overflow = prev;
+      if (--locks === 0) document.body.style.overflow = unlocked;
     };
   }, []);
 
@@ -94,112 +106,141 @@ function useSheetBehavior(panel: React.RefObject<HTMLElement>, onClose: () => vo
     };
   }, [panel]);
 
-  return { attemptClose, confirming, keepEditing: () => setConfirming(false) };
+  // When the content changes in place (details to form), focus must not fall back to the page behind.
+  useEffect(() => {
+    if (panel.current && !panel.current.contains(document.activeElement)) panel.current.focus({ preventScroll: true });
+  });
+
+  const api = useMemo<SheetApi>(() => ({ titleId, requestClose: () => attemptRef.current(), setDirty: (form, on) => void (on ? dirty.current.add(form) : dirty.current.delete(form)), isOpen: () => performance.now() - openedAt.current > OPEN_MS }), [titleId]);
+  return { api, dirty, attemptClose, confirming, keepEditing: () => setConfirming(false) };
 }
 
-function Chrome({
-  title,
-  titleId,
-  action,
-  cancelLabel = 'Cancel',
-  onCancel,
-  confirming,
-  onKeepEditing,
-  onDiscard,
-  children,
-  grabber,
-}: {
-  title: string;
-  titleId: string;
-  action?: ReactNode;
-  cancelLabel?: string;
-  onCancel: () => void;
-  confirming: boolean;
-  onKeepEditing: () => void;
-  onDiscard: () => void;
-  children: ReactNode;
-  grabber?: boolean;
-}) {
+function Discard({ onKeep, onDiscard }: { onKeep: () => void; onDiscard: () => void }) {
   return (
-    <>
-      <header className="ui-sheet-header" data-drag-handle>
-        {grabber && <span className="ui-sheet-grabber" aria-hidden="true" />}
-        <div className="ui-sheet-bar">
-          <div className="ui-sheet-bar-side">
-            <Button variant="tertiary" onClick={onCancel}>
-              {cancelLabel}
-            </Button>
-          </div>
-          <h2 id={titleId} className="ui-sheet-title">
-            {title}
-          </h2>
-          <div className="ui-sheet-bar-side" data-end>
-            {action}
-          </div>
-        </div>
-      </header>
-      <div className="ui-sheet-body">{children}</div>
-      {confirming && (
-        <div className="ui-sheet-discard" role="alertdialog" aria-label="Discard changes?">
-          <p className="ui-sheet-discard-text">You have unsaved changes.</p>
-          <Button variant="destructive" fullWidth onClick={onDiscard}>
-            Discard changes
-          </Button>
-          <Button variant="secondary" fullWidth onClick={onKeepEditing}>
-            Keep editing
-          </Button>
-        </div>
-      )}
-    </>
+    <div className="ui-sheet-discard" role="alertdialog" aria-label="Discard changes?">
+      <p className="ui-sheet-title">Discard changes?</p>
+      <p className="ui-note">What you've typed won't be saved.</p>
+      <div className="ui-actions">
+        <Button variant="secondary" onClick={onKeep}>
+          Keep editing
+        </Button>
+        <Button variant="destructive" onClick={onDiscard}>
+          Discard
+        </Button>
+      </div>
+    </div>
   );
 }
 
-function BottomSheet({ onClose, title, action, children, dirty = false, detents = ['large'], cancelLabel }: SheetProps) {
-  const titleId = useId();
+function BottomSheet({ onClose, label, children }: SheetProps) {
   const panel = useRef<HTMLDivElement>(null);
-  const beh = useSheetBehavior(panel, onClose, dirty);
   const controls = useDragControls();
   const [isPresent, safeToRemove] = usePresence();
+  const beh = useSheetBehavior(panel, onClose, isPresent);
 
   const H = window.innerHeight;
-  const largeH = H - TOP_GAP;
-  const mediumY = largeH - Math.round(H * MEDIUM_FRACTION);
-  const stops = [...new Set(detents.map((d) => (d === 'large' ? 0 : mediumY)))];
+  const height = () => panel.current?.offsetHeight || H;
   const y = useMotionValue(H);
-  const scrimOpacity = useTransform(y, [0, largeH], [1, 0]);
+  const scrimOpacity = useTransform(y, (v) => Math.max(0, Math.min(1, 1 - v / height())));
+
+  /** Speed the sheet was thrown away with, so closing continues the gesture. */
+  const thrown = useRef(0);
+  const dragging = useRef(false);
 
   // Enter, then exit when AnimatePresence says we're leaving. Both are springs from the live value,
   // so a drag in flight is never interrupted by a jump.
-  // Runs on mount and whenever the opening detent changes (e.g. a detail view becoming a form).
-  useEffect(() => {
-    const a = animate(y, stops[0], { type: 'spring', ...springs.smooth, mass: 1 });
+  useLayoutEffect(() => {
+    y.set(height());
+    const a = animate(y, 0, { type: 'spring', ...springs.smooth, mass: 1 });
     return () => a.stop();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stops[0]]);
+  }, []);
   useEffect(() => {
     if (isPresent) return;
-    animate(y, H, { type: 'spring', ...springs.smooth, mass: 1 }).then(safeToRemove);
+    animate(y, height() + 60, { type: 'spring', ...springs.page, mass: 1, velocity: Math.max(0, thrown.current) }).then(safeToRemove);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isPresent]);
 
+  // The sheet is as tall as its content. When that changes (more fields, details turning into a form) the
+  // top edge travels to its new height instead of jumping.
+  useEffect(() => {
+    const el = panel.current!;
+    if (!isPresent || prefersReducedMotion()) return;
+    let last = el.offsetHeight;
+    let viewport = window.innerHeight;
+    const observer = new ResizeObserver(() => {
+      const grown = el.offsetHeight - last;
+      last += grown;
+      const keyboard = window.innerHeight !== viewport;
+      viewport = window.innerHeight;
+      if (keyboard || dragging.current || Math.abs(grown) < 2) return;
+      const velocity = y.getVelocity();
+      y.jump(y.get() + grown);
+      // Motion writes on the next frame; this one is about to be painted.
+      el.style.transform = `translateY(${y.get()}px)`;
+      animate(y, 0, { type: 'spring', ...springs.smooth, mass: 1, velocity });
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [isPresent, y]);
+
   const settle = (velocity: number) => {
-    const projected = y.get() + velocity * 0.25;
-    const candidates = [...stops, largeH];
-    const target = candidates.reduce((best, c) => (Math.abs(c - projected) < Math.abs(best - projected) ? c : best));
-    if (target === largeH) {
-      if (dirty) {
-        // Spring back and ask, rather than discarding silently.
-        const home = stops.reduce((b, c) => (Math.abs(c - y.get()) < Math.abs(b - y.get()) ? c : b));
-        animate(y, home, { type: 'spring', ...springs.smooth, mass: 1, velocity: 0 });
-        beh.attemptClose();
-      } else {
-        onClose();
-      }
-      return;
+    dragging.current = false;
+    const leaving = y.get() + velocity * 0.25 > height() / 2;
+    if (leaving && !beh.dirty.current.size) {
+      thrown.current = velocity;
+      return onClose();
     }
-    if (stops.length > 1) haptic('selection');
-    animate(y, target, { type: 'spring', ...springs.smooth, mass: 1, velocity });
+    animate(y, 0, { type: 'spring', ...springs.smooth, mass: 1, velocity: leaving ? 0 : velocity });
+    // Spring back and ask, rather than discarding silently.
+    if (leaving) beh.attemptClose();
   };
+  const settleRef = useRef(settle);
+  settleRef.current = settle;
+
+  // Content that is scrolled to its top hands a downward pull over to the sheet (S6.2).
+  useEffect(() => {
+    const el = panel.current!;
+    let start: { x: number; y: number; body: Element } | null = null;
+    let trail: { t: number; y: number }[] = [];
+    const onStart = (e: TouchEvent) => {
+      const body = (e.target as Element).closest('.ui-sheet-body');
+      start = body && e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY, body } : null;
+    };
+    const onMove = (e: TouchEvent) => {
+      if (!start) return;
+      const dx = e.touches[0].clientX - start.x;
+      const dy = e.touches[0].clientY - start.y;
+      if (!dragging.current) {
+        if (!dx && !dy) return;
+        // Decided by the first movement: anything but a pull down from the top is a normal scroll.
+        if (start.body.scrollTop > 0 || dy <= Math.abs(dx) || !e.cancelable) return void (start = null);
+        dragging.current = true;
+        trail = [];
+      }
+      if (e.cancelable) e.preventDefault();
+      trail = [...trail.filter((p) => e.timeStamp - p.t < 80), { t: e.timeStamp, y: dy }];
+      y.set(Math.max(0, dy));
+    };
+    const onEnd = (e: TouchEvent) => {
+      if (start && dragging.current) {
+        const first = trail.find((p) => e.timeStamp - p.t < 80);
+        const last = trail[trail.length - 1];
+        settleRef.current(first && last.t > first.t ? ((last.y - first.y) / (last.t - first.t)) * 1000 : 0);
+      }
+      start = null;
+    };
+    el.addEventListener('touchstart', onStart, { passive: true });
+    el.addEventListener('touchmove', onMove, { passive: false });
+    el.addEventListener('touchend', onEnd);
+    el.addEventListener('touchcancel', onEnd);
+    return () => {
+      el.removeEventListener('touchstart', onStart);
+      el.removeEventListener('touchmove', onMove);
+      el.removeEventListener('touchend', onEnd);
+      el.removeEventListener('touchcancel', onEnd);
+    };
+  }, [y]);
 
   return (
     <>
@@ -208,45 +249,37 @@ function BottomSheet({ onClose, title, action, children, dirty = false, detents 
         ref={panel}
         className="ui-sheet ui-sheet-bottom"
         role="dialog"
+        data-leaving={!isPresent || undefined}
         aria-modal="true"
-        aria-labelledby={titleId}
+        aria-labelledby={label ? undefined : beh.api.titleId}
+        aria-label={label}
         tabIndex={-1}
-        style={{ y, height: largeH }}
+        style={{ y }}
         drag="y"
         dragListener={false}
         dragControls={controls}
         dragConstraints={{ top: 0, bottom: H }}
         dragElastic={{ top: 0.08, bottom: 0 }}
         dragMomentum={false}
+        onDragStart={() => void (dragging.current = true)}
         onDragEnd={(_, info) => settle(info.velocity.y)}
         onPointerDownCapture={(e) => {
-          // Drag from the grabber/header only; the body keeps its own scroll.
+          // Drag from the header only; the body keeps its own scroll.
           const t = e.target as HTMLElement;
           if (t.closest('[data-drag-handle]') && !t.closest('button, input, select, textarea, a')) controls.start(e);
         }}
       >
-        <Chrome
-          grabber
-          title={title}
-          titleId={titleId}
-          action={action}
-          cancelLabel={cancelLabel}
-          onCancel={beh.attemptClose}
-          confirming={beh.confirming}
-          onKeepEditing={beh.keepEditing}
-          onDiscard={onClose}
-        >
-          {children}
-        </Chrome>
+        <SheetContext.Provider value={beh.api}>{children}</SheetContext.Provider>
+        {beh.confirming && <Discard onKeep={beh.keepEditing} onDiscard={onClose} />}
       </m.div>
     </>
   );
 }
 
-function Dialog({ onClose, title, action, children, dirty = false, cancelLabel }: SheetProps) {
-  const titleId = useId();
+function Dialog({ onClose, label, children }: SheetProps) {
   const panel = useRef<HTMLDivElement>(null);
-  const beh = useSheetBehavior(panel, onClose, dirty);
+  const isPresent = useIsPresent();
+  const beh = useSheetBehavior(panel, onClose, isPresent);
 
   return (
     <>
@@ -264,26 +297,18 @@ function Dialog({ onClose, title, action, children, dirty = false, cancelLabel }
           ref={panel}
           className="ui-sheet ui-sheet-dialog"
           role="dialog"
+          data-leaving={!isPresent || undefined}
           aria-modal="true"
-          aria-labelledby={titleId}
+          aria-labelledby={label ? undefined : beh.api.titleId}
+          aria-label={label}
           tabIndex={-1}
           initial={{ opacity: 0, scale: 0.96, y: 8 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.96, transition: fadeMotion.exit }}
           transition={{ default: spring.smooth, opacity: fadeMotion.standard }}
         >
-          <Chrome
-            title={title}
-            titleId={titleId}
-            action={action}
-            cancelLabel={cancelLabel}
-            onCancel={beh.attemptClose}
-            confirming={beh.confirming}
-            onKeepEditing={beh.keepEditing}
-            onDiscard={onClose}
-          >
-            {children}
-          </Chrome>
+          <SheetContext.Provider value={beh.api}>{children}</SheetContext.Provider>
+          {beh.confirming && <Discard onKeep={beh.keepEditing} onDiscard={onClose} />}
         </m.div>
       </div>
     </>

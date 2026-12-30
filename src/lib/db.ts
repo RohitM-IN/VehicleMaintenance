@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { rowProblem } from './checks';
 import { loadConfig } from './config';
 import { Store } from './idb/store';
 import { planMerge, type ConflictStrategy, type MergeReport } from './merge';
@@ -45,10 +46,12 @@ async function migrateLegacyDemoData(): Promise<void> {
     if (localStorage.getItem(LEGACY_PREFIX + 'migrated')) return;
     const legacy = {} as Record<TableName, unknown[]>;
     for (const t of TABLES) legacy[t] = JSON.parse(localStorage.getItem(LEGACY_PREFIX + t) ?? '[]');
+    const wanted = legacy.vehicles.length > 0 && !(await store().listAll()).vehicles.length;
+    if (wanted) await store().restore(legacy as unknown as AllData);
+    // Only once the import has worked, so a failed one is tried again next time.
     localStorage.setItem(LEGACY_PREFIX + 'migrated', '1');
-    if (!legacy.vehicles.length) return;
-    if ((await store().listAll()).vehicles.length) return;
-    await store().restore(legacy as unknown as AllData);
+    // Imported, so the old copy is no longer needed. One that was not imported is left alone.
+    if (wanted) for (const t of TABLES) localStorage.removeItem(LEGACY_PREFIX + t);
   } catch {
     /* legacy data stays in localStorage untouched; nothing to do */
   }
@@ -83,6 +86,12 @@ function fail(error: { message: string } | null) {
   if (error) throw new Error(error.message);
 }
 
+/** Same rules for both storages. Imports and Undo don't pass here: an odd old entry must never block those. */
+function verify(table: TableName, row: object): void {
+  const problem = rowProblem(table, row);
+  if (problem) throw new Error(problem);
+}
+
 export async function listAll(): Promise<AllData> {
   if (isLocalMode) return store().listAll();
   const results = await Promise.all(TABLES.map((t) => client().from(t).select('*').order('created_at')));
@@ -92,6 +101,7 @@ export async function listAll(): Promise<AllData> {
 }
 
 export async function insertRow<T extends TableName>(table: T, row: NewRow<T>): Promise<Row<T>> {
+  verify(table, row);
   if (isLocalMode) return (await store().insert(table, row)) as unknown as Row<T>;
   const { data, error } = await client().from(table).insert(row).select().single();
   fail(error);
@@ -103,6 +113,7 @@ export async function updateRow<T extends TableName>(
   id: string,
   patch: Partial<Row<T>>
 ): Promise<void> {
+  verify(table, patch);
   if (isLocalMode) return store().update(table, id, patch);
   const { error } = await client().from(table).update(patch).eq('id', id);
   fail(error);
@@ -174,7 +185,8 @@ export async function applyPendingCopy(): Promise<string | null> {
   } catch {
     return null;
   }
-  if (!raw) return null;
+  // Into a temporary copy the import would be lost, and the parked data with it: keep it for next time.
+  if (!raw || (isLocalMode && !storageStatus.persistent)) return null;
   try {
     const { data, strategy } = JSON.parse(raw) as PendingCopy;
     const r = await mergeAll(data, strategy);

@@ -1,324 +1,203 @@
-import { useState } from 'react';
-import { IconFuel, IconPlus, IconTrash, IconWrench } from '../components/icons';
-import { averageEfficiency, fuelEfficiency } from '../lib/calc';
-import { fmtDate, fmtDec, fmtKm, fmtMoney, fmtRelDate } from '../lib/format';
-import { SERVICE_CATEGORIES, type FuelLog, type ServiceLog } from '../lib/types';
-import { Badge, Button, DataTable, EmptyState, Fade, Inspector, ListGroup, Row, ScreenHeader, Segmented, SelectField, SkeletonRows, useHasInspector, useIsDesktop, useShortcuts, useToast, type Column } from '../ui';
-import FuelSheet from './FuelSheet';
-import ServiceSheet from './ServiceSheet';
-import { deleteWithUndo, odometerOf, type Editing, type VehicleScope } from './shared';
+import { useMemo, useState } from 'react';
+import { IconFuel, IconWrench } from '../components/icons';
+import { averageEfficiency, fuelEfficiency, type FuelRow } from '../lib/calc';
+import { fmtCost, fmtFixed, fmtFuel, fmtKm, fmtMileage, fmtMoney, fmtMonth, fmtOdo, fmtRate, fmtRelDate, fmtShortDate, fmtVolume } from '../lib/format';
+import { economyUnit, perVolume, showEconomy, useUnits, volumeName } from '../lib/units';
+import { SERVICE_CATEGORIES, type ServiceLog } from '../lib/types';
+import { Button, DataTable, EmptyState, Fade, HeroTitle, Inspector, Level, ListGroup, Row, Screen, Segmented, haptic, useHasInspector, useIsDesktop, useIsWide, type Column } from '../ui';
+import { CategoryIcon, categoryLabel, entryRowActions, plural, useDetails, useEntryActions, type VehicleScope } from './shared';
 import { useShell } from './shell';
 
-type Kind = 'fuel' | 'service';
-const KEY = 'vehicle-log:log-kind';
-
-function remembered(): Kind {
-  try {
-    return localStorage.getItem(KEY) === 'service' ? 'service' : 'fuel';
-  } catch {
-    return 'fuel';
-  }
-}
-
-/** Rows rendered at a time. Long histories mount in pieces so switching to Log stays instant. */
+/** Rows shown at a time. Long histories mount in pieces so switching to Log stays instant. */
 const PAGE = 25;
 
-const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+const newestFirst = <T extends { date: string; odometer?: number | null }>(a: T, b: T) => b.date.localeCompare(a.date) || Number(b.odometer ?? 0) - Number(a.odometer ?? 0);
+const sum = <T,>(rows: T[], of: (r: T) => number) => rows.reduce((t, r) => t + of(r), 0);
 
-/** One history for everything you've logged. Fuel and service share a screen and a segmented switch. */
-export default function Log({ scope, loading, reload }: { scope: VehicleScope; loading: boolean; reload: () => Promise<void> }) {
+/** Consecutive rows with the same key, in order. */
+function groupBy<T>(rows: T[], key: (r: T) => string) {
+  const out: { key: string; rows: T[] }[] = [];
+  for (const r of rows) {
+    const k = key(r);
+    if (out[out.length - 1]?.key === k) out[out.length - 1].rows.push(r);
+    else out.push({ key: k, rows: [r] });
+  }
+  return out;
+}
+
+const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const fuelColumns = (): Column<FuelRow>[] => [
+  { key: 'date', label: 'Date', strong: true, render: (r) => fmtShortDate(r.date), sort: (r) => r.date },
+  { key: 'odo', label: 'Odometer', numeric: true, render: (r) => fmtOdo(Number(r.odometer)), sort: (r) => Number(r.odometer) },
+  { key: 'litres', label: `${capital(volumeName())}s`, numeric: true, render: (r) => fmtFuel(Number(r.litres)), sort: (r) => Number(r.litres) },
+  { key: 'cost', label: 'Cost', numeric: true, render: (r) => fmtCost(Number(r.total_cost)), sort: (r) => Number(r.total_cost) },
+  { key: 'ppl', label: `Per ${volumeName()}`, numeric: true, render: (r) => (Number(r.litres) > 0 ? fmtRate(perVolume(Number(r.total_cost), Number(r.litres))) : '–'), sort: (r) => Number(r.total_cost) / (Number(r.litres) || 1) },
+  { key: 'eff', label: economyUnit(), numeric: true, strong: true, render: (r) => (r.efficiency !== null ? fmtFixed(showEconomy(r.efficiency)) : r.full_tank ? '–' : 'Partial'), sort: (r) => (r.efficiency !== null ? showEconomy(r.efficiency) : -1) },
+];
+const SERVICE_COLUMNS: Column<ServiceLog>[] = [
+  { key: 'date', label: 'Date', render: (r) => fmtShortDate(r.date), sort: (r) => r.date },
+  { key: 'title', label: 'Entry', strong: true, render: (r) => r.title, sort: (r) => r.title },
+  { key: 'cat', label: 'Category', render: (r) => categoryLabel(r.category), sort: (r) => r.category },
+  { key: 'vendor', label: 'Garage', render: (r) => r.vendor ?? '–', sort: (r) => r.vendor ?? '' },
+  { key: 'odo', label: 'Odometer', numeric: true, render: (r) => (r.odometer != null ? fmtOdo(Number(r.odometer)) : '–'), sort: (r) => Number(r.odometer ?? 0) },
+  { key: 'cost', label: 'Cost', numeric: true, render: (r) => fmtCost(Number(r.cost)), sort: (r) => Number(r.cost) },
+];
+const BY_DATE = { key: 'date', dir: 'desc' } as const;
+
+/** One history for everything you've logged: cards by month or year, or a sortable table on desktop. */
+export default function Log({ scope }: { scope: VehicleScope }) {
   const shell = useShell();
-  const toast = useToast();
-  const { vehicle, fuel, service, reminders } = scope;
-  const [kind, setKindState] = useState<Kind>(remembered);
-  const [fuelEdit, setFuelEdit] = useState<Editing<FuelLog>>(null);
-  const [serviceEdit, setServiceEdit] = useState<Editing<ServiceLog>>(null);
+  const act = useEntryActions();
+  const details = useDetails();
+  const wide = useIsWide();
+  const desktop = useIsDesktop();
+  const inspector = useHasInspector();
+  const panel = desktop ? inspector : wide;
+  const kind = shell.logKind;
+  const units = useUnits();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the columns name and convert to the current units
+  const columns = useMemo(fuelColumns, [units]);
   const [category, setCategory] = useState('all');
   const [limit, setLimit] = useState(PAGE);
-  const [selId, setSelId] = useState<string | null>(null);
-  const desktop = useIsDesktop();
-  const wide = useHasInspector();
-  const odo = odometerOf(scope);
-  useShortcuts({ n: () => (kind === 'fuel' ? setFuelEdit('new') : setServiceEdit('new')) }, !loading);
 
-  const setKind = (k: Kind) => {
-    setKindState(k);
-    setLimit(PAGE);
-    try {
-      localStorage.setItem(KEY, k);
-    } catch {
-      /* per-device convenience only */
-    }
-  };
+  const fuel = fuelEfficiency(scope.fuel);
+  const avg = averageEfficiency(fuel);
+  const best = Math.max(0, ...fuel.map((r) => r.efficiency ?? 0)) * 1.1;
+  const fuelRows = fuel.sort(newestFirst);
+  const present = SERVICE_CATEGORIES.filter((c) => scope.service.some((s) => s.category === c));
+  // A filter whose last entry was deleted falls back to everything.
+  const filter = (present as string[]).includes(category) ? category : 'all';
+  const serviceRows = scope.service.filter((s) => filter === 'all' || s.category === filter).sort(newestFirst);
 
-  const fuelRows = fuelEfficiency(fuel).reverse();
-  const avg = averageEfficiency(fuelRows);
-  const serviceRows = service.filter((s) => category === 'all' || s.category === category).sort((a, b) => b.date.localeCompare(a.date));
-  const addLabel = kind === 'fuel' ? 'Add fill-up' : 'Add service';
-  const trash = <IconTrash size={18} />;
+  const isFuel = kind === 'fuel';
+  const count = isFuel ? fuelRows.length : serviceRows.length;
+  const fuelPick = panel && isFuel ? (fuelRows.find((r) => r.id === shell.selected) ?? fuelRows[0]) : undefined;
+  const servicePick = panel && !isFuel ? (serviceRows.find((r) => r.id === shell.selected) ?? serviceRows[0]) : undefined;
+  const picked = fuelPick?.id ?? servicePick?.id ?? null;
+  const fuelActions = (r: FuelRow) => entryRowActions(() => shell.open({ view: 'fuel', row: r }), () => act.deleteFuel(r));
+  const serviceActions = (r: ServiceLog) => entryRowActions(() => shell.open({ view: 'service', row: r }), () => act.deleteService(r));
 
-  const removeFuel = (r: FuelLog) => deleteWithUndo('fuel_logs', r, 'Fill-up deleted', toast, reload);
-  const removeService = (r: ServiceLog) => deleteWithUndo('service_logs', r, 'Entry deleted', toast, reload);
+  const sub = isFuel
+    ? [plural(count, 'fill-up'), avg && `${fmtMileage(avg)} average`]
+    : [plural(count, 'entry', 'entries'), count > 0 && fmtMoney(sum(serviceRows, (r) => Number(r.cost)))];
 
-  /* Desktop: a sortable table with the selected entry's details in a panel beside it. */
-  const fuelColumns: Column<(typeof fuelRows)[number]>[] = [
-    { key: 'date', label: 'Date', render: (r) => <>{fmtDate(r.date)} {!r.full_tank && <Badge tone="neutral">Partial</Badge>}</>, sort: (r) => r.date },
-    { key: 'odo', label: 'Odometer', numeric: true, render: (r) => fmtKm(Number(r.odometer)), sort: (r) => Number(r.odometer) },
-    { key: 'litres', label: 'Litres', numeric: true, render: (r) => fmtDec(Number(r.litres)), sort: (r) => Number(r.litres) },
-    { key: 'cost', label: 'Cost', numeric: true, render: (r) => fmtMoney(Number(r.total_cost)), sort: (r) => Number(r.total_cost) },
-    { key: 'ppl', label: 'Per litre', numeric: true, render: (r) => (Number(r.litres) > 0 ? fmtDec(Number(r.total_cost) / Number(r.litres)) : '—'), sort: (r) => Number(r.total_cost) / (Number(r.litres) || 1) },
-    { key: 'eff', label: 'km/L', numeric: true, render: (r) => (r.efficiency !== null ? fmtDec(r.efficiency) : '—'), sort: (r) => r.efficiency ?? -1 },
-  ];
-  const serviceColumns: Column<ServiceLog>[] = [
-    { key: 'date', label: 'Date', render: (r) => fmtDate(r.date), sort: (r) => r.date },
-    { key: 'title', label: 'Entry', render: (r) => r.title, sort: (r) => r.title },
-    { key: 'cat', label: 'Category', render: (r) => cap(r.category), sort: (r) => r.category },
-    { key: 'vendor', label: 'Vendor', render: (r) => r.vendor ?? '—', sort: (r) => r.vendor ?? '' },
-    { key: 'odo', label: 'Odometer', numeric: true, render: (r) => (r.odometer != null ? fmtKm(Number(r.odometer)) : '—'), sort: (r) => Number(r.odometer ?? 0) },
-    { key: 'cost', label: 'Cost', numeric: true, render: (r) => fmtMoney(Number(r.cost)), sort: (r) => Number(r.cost) },
-  ];
-  const selFuel = kind === 'fuel' ? (fuelRows.find((r) => r.id === selId) ?? null) : null;
-  const selService = kind === 'service' ? (serviceRows.find((r) => r.id === selId) ?? null) : null;
-  const addButton = (
-    <span className="desktop-only header-actions">
-      <Button icon={<IconPlus size={18} />} disabled={loading} aria-keyshortcuts="n" onClick={() => (kind === 'fuel' ? setFuelEdit('new') : setServiceEdit('new'))}>
-        {addLabel} <kbd aria-hidden="true">N</kbd>
-      </Button>
-    </span>
-  );
-  const desktopBody =
-    kind === 'fuel' ? (
-      fuelRows.length === 0 ? null : (
-        <div className="split">
-          <div className="split-main">
-            <p className="table-caption">{[plural(fuelRows.length, 'fill-up', 'fill-ups'), avg ? `${fmtDec(avg)} km/L average` : null, fmtMoney(fuelRows.reduce((t, r) => t + Number(r.total_cost), 0))].filter(Boolean).join(' · ')}</p>
-            <DataTable
-              label="Fill-ups"
-              columns={fuelColumns}
-              rows={fuelRows}
-              rowKey={(r) => r.id}
-              selectedId={selId}
-              onSelect={(r) => (wide ? setSelId(r.id) : setFuelEdit(r))}
-              menu={(r) => [
-                { label: 'Edit', onSelect: () => setFuelEdit(r) },
-                { label: 'Delete', destructive: true, onSelect: () => void removeFuel(r) },
-              ]}
+  const cards = isFuel
+    ? groupBy(fuelRows.slice(0, limit), (r) => r.date.slice(0, 7)).map((g) => (
+        <ListGroup
+          key={g.key}
+          live
+          title={fmtMonth(g.key)}
+          aside={fmtMoney(sum(fuelRows.filter((r) => r.date.startsWith(g.key)), (r) => Number(r.total_cost)))}
+        >
+          {g.rows.map((r) => (
+            <Row
+              key={r.id}
+              media={<Level value={r.efficiency !== null && best ? r.efficiency / best : 0} />}
+              title={fmtRelDate(r.date)}
+              subtitle={`${fmtVolume(Number(r.litres))} · ${fmtKm(Number(r.odometer))}`}
+              value={fmtCost(Number(r.total_cost))}
+              note={r.efficiency !== null ? fmtMileage(r.efficiency) : r.full_tank ? undefined : 'Partial'}
+              selected={r.id === picked}
+              onPress={() => shell.show('fuel', r.id)}
+              {...fuelActions(r)}
             />
-          </div>
-          {wide && (
-          <Inspector
-            emptyTitle="No fill-up selected"
-            emptyMessage="Select a row to see its details."
-            title={selFuel ? fmtDate(selFuel.date) : undefined}
-            subtitle={selFuel ? [selFuel.station, selFuel.full_tank ? 'Full tank' : 'Partial fill'].filter(Boolean).join(' · ') : undefined}
-            items={
-              selFuel
-                ? [
-                    { label: 'Odometer', value: fmtKm(Number(selFuel.odometer)) },
-                    { label: 'Litres', value: fmtDec(Number(selFuel.litres)) },
-                    { label: 'Total cost', value: fmtMoney(Number(selFuel.total_cost)) },
-                    { label: 'Per litre', value: Number(selFuel.litres) > 0 ? fmtDec(Number(selFuel.total_cost) / Number(selFuel.litres)) : '—' },
-                    { label: 'Mileage', value: selFuel.efficiency !== null ? `${fmtDec(selFuel.efficiency)} km/L` : '—' },
-                    ...(selFuel.remaining_litres != null ? [{ label: 'Left before filling', value: `${fmtDec(Number(selFuel.remaining_litres))} L` }] : []),
-                    ...(selFuel.notes ? [{ label: 'Notes', value: selFuel.notes }] : []),
-                  ]
-                : undefined
-            }
-            actions={
-              selFuel && (
-                <>
-                  <Button variant="secondary" onClick={() => setFuelEdit(selFuel)}>Edit</Button>
-                  <Button variant="tertiary" onClick={() => void removeFuel(selFuel)}>Delete</Button>
-                </>
-              )
-            }
-          />
-          )}
-        </div>
-      )
-    ) : serviceRows.length === 0 ? null : (
-      <div className="split">
-        <div className="split-main">
-          <p className="table-caption">{`${plural(serviceRows.length, 'entry', 'entries')} · ${fmtMoney(serviceRows.reduce((t, r) => t + Number(r.cost), 0))}`}</p>
-          <DataTable
-            label="Service entries"
-            columns={serviceColumns}
-            rows={serviceRows}
-            rowKey={(r) => r.id}
-            selectedId={selId}
-            onSelect={(r) => (wide ? setSelId(r.id) : setServiceEdit(r))}
-            menu={(r) => [
-              { label: 'Edit', onSelect: () => setServiceEdit(r) },
-              { label: 'Delete', destructive: true, onSelect: () => void removeService(r) },
-            ]}
-          />
-        </div>
-        {wide && (
-        <Inspector
-          emptyTitle="No entry selected"
-          emptyMessage="Select a row to see its details."
-          title={selService?.title}
-          subtitle={selService ? [fmtDate(selService.date), cap(selService.category)].join(' · ') : undefined}
-          items={
-            selService
-              ? [
-                  { label: 'Cost', value: fmtMoney(Number(selService.cost)) },
-                  { label: 'Odometer', value: selService.odometer != null ? fmtKm(Number(selService.odometer)) : '—' },
-                  { label: 'Vendor', value: selService.vendor ?? '—' },
-                  ...(selService.notes ? [{ label: 'Notes', value: selService.notes }] : []),
-                ]
-              : undefined
-          }
-          actions={
-            selService && (
-              <>
-                <Button variant="secondary" onClick={() => setServiceEdit(selService)}>Edit</Button>
-                <Button variant="tertiary" onClick={() => void removeService(selService)}>Delete</Button>
-              </>
-            )
-          }
-        />
-        )}
-      </div>
-    );
-  const useDesktopBody = desktop && !loading && desktopBody !== null;
+          ))}
+        </ListGroup>
+      ))
+    : groupBy(serviceRows.slice(0, limit), (r) => r.date.slice(0, 4)).map((g) => (
+        <ListGroup key={g.key} live title={g.key} aside={fmtMoney(sum(serviceRows.filter((r) => r.date.startsWith(g.key)), (r) => Number(r.cost)))}>
+          {g.rows.map((r) => (
+            <Row
+              key={r.id}
+              icon={<CategoryIcon category={r.category} />}
+              title={r.title}
+              subtitle={[fmtRelDate(r.date), r.odometer != null && fmtKm(Number(r.odometer))].filter(Boolean).join(' · ')}
+              value={fmtCost(Number(r.cost))}
+              note={categoryLabel(r.category)}
+              selected={r.id === picked}
+              onPress={() => shell.show('service', r.id)}
+              {...serviceActions(r)}
+            />
+          ))}
+        </ListGroup>
+      ));
+
+  const table = isFuel ? (
+    <DataTable key="fuel" label="Fill-ups" columns={columns} rows={fuelRows} rowKey={(r) => r.id} selectedId={picked} onSelect={(r) => shell.show('fuel', r.id)} menu={(r) => fuelActions(r).menu!} defaultSort={BY_DATE} />
+  ) : (
+    <DataTable key="service" label="Service entries" columns={SERVICE_COLUMNS} rows={serviceRows} rowKey={(r) => r.id} selectedId={picked} onSelect={(r) => shell.show('service', r.id)} menu={(r) => serviceActions(r).menu!} defaultSort={BY_DATE} />
+  );
 
   return (
-    <>
-      <ScreenHeader
-        title="Log"
-        trailing={
-          <>
-            {addButton}
-            {shell.vehicleButton}
-            {shell.bellButton}
-          </>
-        }
-      />
-
-      <div className="screen">
-        <Segmented
-          label="Log type"
-          value={kind}
-          onChange={setKind}
-          options={[
-            { value: 'fuel', label: 'Fuel' },
-            { value: 'service', label: 'Service' },
-          ]}
-        />
-
-        <Fade id={loading ? 'loading' : kind}>
-          {useDesktopBody ? desktopBody : <>
-          {loading ? (
-            <ListGroup label="Loading">
-              <SkeletonRows count={6} />
-            </ListGroup>
-          ) : kind === 'fuel' ? (
-            fuelRows.length === 0 ? (
-              <EmptyState
-                icon={<IconFuel size={56} />}
-                title="No fill-ups yet"
-                message="Add one to see your mileage."
-                action={{ label: 'Add fill-up', icon: <IconPlus size={18} />, onPress: () => setFuelEdit('new') }}
-              />
-            ) : (
-              <ListGroup
-                live
-                header={[plural(fuelRows.length, 'fill-up', 'fill-ups'), avg ? `${fmtDec(avg)} km/L average` : null, fmtMoney(fuelRows.reduce((t, r) => t + Number(r.total_cost), 0))]
-                  .filter(Boolean)
-                  .join(' · ')}
-              >
-                {fuelRows.slice(0, limit).map((r) => (
-                  <Row
-                    key={r.id}
-                    title={fmtRelDate(r.date)}
-                    subtitle={[
-                      !r.full_tank ? 'Partial' : null,
-                      `${fmtDec(Number(r.litres))} L`,
-                      r.efficiency !== null ? `${fmtDec(r.efficiency)} km/L` : null,
-                      fmtKm(Number(r.odometer)),
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
-                    value={fmtMoney(Number(r.total_cost))}
-                    onPress={() => setFuelEdit(r)}
-                    menu={[
-                      { label: 'Edit', onSelect: () => setFuelEdit(r) },
-                      { label: 'Delete', destructive: true, onSelect: () => void removeFuel(r) },
-                    ]}
-                    swipe={{ trailing: { label: 'Delete', icon: trash, tone: 'destructive', onCommit: () => removeFuel(r) } }}
-                  />
-                ))}
-                {fuelRows.length > limit && <Row key="more" title="Show older" value={`${fuelRows.length - limit} more`} onPress={() => setLimit(limit + PAGE)} />}
-              </ListGroup>
-            )
+    <Screen
+      top={shell.topBar}
+      banners={shell.banners}
+      hero={
+        <HeroTitle title="Log" sub={sub.filter(Boolean).join(' · ')}>
+          <Segmented
+            tone="hero"
+            label="Log type"
+            value={kind}
+            onChange={(k) => {
+              shell.setLogKind(k);
+              shell.select(null);
+              setLimit(PAGE);
+            }}
+            options={[
+              { value: 'fuel', label: 'Fuel' },
+              { value: 'service', label: 'Service' },
+            ]}
+          />
+        </HeroTitle>
+      }
+    >
+      <Fade id={kind}>
+        {count === 0 ? (
+          isFuel ? (
+            <EmptyState icon={<IconFuel size={24} />} title="No fill-ups yet" message="Add one to see your mileage." action={{ label: 'Add fill-up', onPress: () => shell.open({ view: 'fuel' }) }} />
           ) : (
-            <>
-              {service.length > 0 && (
-                <SelectField label="Category" value={category} onChange={(e) => { setCategory(e.target.value); setLimit(PAGE); }}>
-                  <option value="all">All categories</option>
-                  {SERVICE_CATEGORIES.map((c) => (
-                    <option key={c} value={c}>
-                      {cap(c)}
-                    </option>
-                  ))}
-                </SelectField>
-              )}
-              {service.length === 0 ? (
-                <EmptyState
-                  icon={<IconWrench size={56} />}
-                  title="No services yet"
-                  message="Log services, repairs, tyres and insurance."
-                  action={{ label: 'Add service', icon: <IconPlus size={18} />, onPress: () => setServiceEdit('new') }}
-                />
-              ) : serviceRows.length === 0 ? (
-                <EmptyState
-                  variant="filtered"
-                  title={`No ${category} entries`}
-                  message="Try another category."
-                  action={{ label: 'Show all', onPress: () => setCategory('all') }}
-                />
+            <EmptyState icon={<IconWrench size={24} />} title="No services yet" message="Log services, repairs, tyres and insurance." action={{ label: 'Add service', onPress: () => shell.open({ view: 'service' }) }} />
+          )
+        ) : (
+          <div className="stack">
+            {!isFuel && present.length > 1 && (
+              <div className="ui-chips" data-scroll role="group" aria-label="Category">
+                {['all', ...present].map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    className="ui-chip"
+                    aria-pressed={filter === c}
+                    onClick={() => {
+                      haptic('selection');
+                      setCategory(c);
+                      setLimit(PAGE);
+                    }}
+                  >
+                    {categoryLabel(c)}
+                  </button>
+                ))}
+              </div>
+            )}
+            <div className={panel ? 'columns' : undefined} data-split="end">
+              {desktop ? (
+                table
               ) : (
-                <ListGroup live header={`${plural(serviceRows.length, 'entry', 'entries')} · ${fmtMoney(serviceRows.reduce((t, r) => t + Number(r.cost), 0))}`}>
-                  {serviceRows.slice(0, limit).map((s) => (
-                    <Row
-                      key={s.id}
-                      title={s.title}
-                      subtitle={[fmtRelDate(s.date), cap(s.category), s.vendor].filter(Boolean).join(' · ')}
-                      value={fmtMoney(Number(s.cost))}
-                      onPress={() => setServiceEdit(s)}
-                      menu={[
-                        { label: 'Edit', onSelect: () => setServiceEdit(s) },
-                        { label: 'Delete', destructive: true, onSelect: () => void removeService(s) },
-                      ]}
-                      swipe={{ trailing: { label: 'Delete', icon: trash, tone: 'destructive', onCommit: () => removeService(s) } }}
-                    />
-                  ))}
-                  {serviceRows.length > limit && <Row key="more" title="Show older" value={`${serviceRows.length - limit} more`} onPress={() => setLimit(limit + PAGE)} />}
-                </ListGroup>
+                <div className="stack">
+                  {cards}
+                  {count > limit && (
+                    <Button variant="secondary" fullWidth onClick={() => setLimit(limit + PAGE)}>
+                      Show older
+                    </Button>
+                  )}
+                </div>
               )}
-            </>
-          )}
-          </>}
-        </Fade>
-
-        <div className="action-bar">
-          <Button size="large" icon={<IconPlus size={18} />} disabled={loading} onClick={() => (kind === 'fuel' ? setFuelEdit('new') : setServiceEdit('new'))}>
-            {addLabel}
-          </Button>
-        </div>
-      </div>
-
-      <FuelSheet editing={fuelEdit} vehicleId={vehicle.id} suggestedOdo={odo} onClose={() => setFuelEdit(null)} reload={reload} />
-      <ServiceSheet
-        editing={serviceEdit}
-        vehicleId={vehicle.id}
-        reminders={reminders}
-        suggestedOdo={odo}
-        onClose={() => setServiceEdit(null)}
-        reload={reload}
-      />
-    </>
+              {fuelPick && <Inspector {...details.fuel(fuelPick)} />}
+              {servicePick && <Inspector {...details.service(servicePick)} />}
+            </div>
+          </div>
+        )}
+      </Fade>
+    </Screen>
   );
 }

@@ -4,10 +4,14 @@ import App from './App';
 import './design/fonts';
 import { installTokens } from './design/tokens';
 import { initDb } from './lib/db';
-import './ui';
+import { applyTheme, loadTheme } from './lib/theme';
+import { installBackToClose, installPress } from './ui';
 import './app.css';
 
 installTokens();
+applyTheme(loadTheme());
+installPress();
+installBackToClose();
 
 const root = createRoot(document.getElementById('root')!);
 if (import.meta.env.DEV && window.location.hash === '#gallery') {

@@ -2,11 +2,14 @@ import { useEffect, useRef } from 'react';
 import { breakpoints } from '../design/tokens';
 import { useMediaQuery } from './useMediaQuery';
 
-/** True at the desktop size class (sidebar layout, tables, inspector panels). */
+/** True from tablet width: two columns, a detail panel beside lists, forms as centred dialogs. */
+export const useIsWide = () => useMediaQuery(`(min-width: ${breakpoints.wide}px)`);
+
+/** True at the desktop size class (sidebar, tables). */
 export const useIsDesktop = () => useMediaQuery(`(min-width: ${breakpoints.desktop}px)`);
 
-/** True when there is room for a detail panel beside the list (below this, rows open a dialog). */
-export const useHasInspector = () => useMediaQuery(`(min-width: ${breakpoints.wide}px)`);
+/** True when there is room for a detail panel beside a table (below this, rows open a dialog). */
+export const useHasInspector = () => useMediaQuery(`(min-width: ${breakpoints.inspector}px)`);
 
 let finePointer: boolean | null = null;
 /** True when the primary input is a mouse or trackpad (so mouse-drag gestures like swipe are off). */

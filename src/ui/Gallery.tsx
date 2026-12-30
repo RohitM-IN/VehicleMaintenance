@@ -1,288 +1,104 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import { IconBell, IconCar, IconChart, IconFuel, IconHome, IconMore, IconPlus, IconWrench } from '../components/icons';
-import {
-  AppNav,
-  Badge,
-  Banner,
-  Button,
-  Card,
-  EmptyState,
-  IconButton,
-  loadMotion,
-  ListGroup,
-  Row,
-  ScreenHeader,
-  Segmented,
-  SelectField,
-  Sheet,
-  SkeletonRows,
-  TextArea,
-  TextField,
-  ToastProvider,
-  Toggle,
-  useToast,
-  type NavItem,
-} from './index';
+import { useState } from 'react';
+import { IconBell, IconFuel, IconHome, IconMore, IconWrench } from '../components/icons';
+import { colors, type } from '../design/tokens';
+import { AppNav, Banner, Button, ChoiceField, EmptyState, FieldCard, HeroTitle, Level, ListGroup, Ring, Row, Screen, Segmented, Sheet, SheetBody, SheetFoot, SheetHead, SkeletonCard, TextArea, TextField, ToastProvider, Toggle, loadMotion, useToast } from './index';
 import './gallery.css';
 
-type TabId = 'home' | 'log' | 'reminders' | 'more';
+void loadMotion();
 
-const NAV: NavItem<TabId>[] = [
-  { id: 'home', label: 'Home', icon: IconHome },
-  { id: 'log', label: 'Log', icon: IconFuel },
-  { id: 'reminders', label: 'Reminders', icon: IconBell, badge: 2 },
-  { id: 'more', label: 'More', icon: IconMore },
-];
+const VARIANTS = ['primary', 'action', 'secondary', 'tertiary', 'destructive'] as const;
+const kebab = (s: string) => s.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase());
 
-const COLORS = [
-  'bg-primary',
-  'bg-grouped',
-  'bg-elevated',
-  'bg-elevated2',
-  'accent',
-  'accent-tint',
-  'success',
-  'warning',
-  'destructive',
-  'label-primary',
-  'label-secondary',
-  'label-tertiary',
-  'chart-other',
-];
-
-const TYPES = ['large-title', 'title1', 'title2', 'title3', 'headline', 'body', 'callout', 'subhead', 'footnote', 'caption', 'caption2'];
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
+/** Every component on one page, for checking changes by eye. Development only: open the app at #gallery. */
+export default function Gallery() {
   return (
-    <section className="g-section">
-      <h2 className="g-label">{title}</h2>
-      {children}
-    </section>
+    <ToastProvider>
+      <Page />
+    </ToastProvider>
   );
 }
 
-function Inner() {
+function Page() {
   const toast = useToast();
-  const [tab, setTab] = useState<TabId>('home');
-  const [seg, setSeg] = useState<'6' | '12' | '24'>('12');
-  const [sheet, setSheet] = useState(false);
-  const [dirty, setDirty] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [theme, setTheme] = useState<'system' | 'light' | 'dark'>('system');
-
-  const applyTheme = (t: typeof theme) => {
-    setTheme(t);
-    if (t === 'system') document.documentElement.removeAttribute('data-theme');
-    else document.documentElement.setAttribute('data-theme', t);
-  };
-
+  const [tab, setTab] = useState('home');
+  const [segment, setSegment] = useState('fuel');
+  const [open, setOpen] = useState(false);
+  const segments = [
+    { value: 'fuel', label: 'Fuel' },
+    { value: 'service', label: 'Service' },
+  ];
   return (
-    <div className="g-page">
-      <ScreenHeader
-        title="Components"
-        subtitle="Step 3 gallery, every state"
-        trailing={<IconButton label="Add" icon={<IconPlus size={22} />} tone="accent" />}
+    <div className="app">
+      <AppNav
+        items={[
+          { id: 'home', label: 'Home', icon: IconHome },
+          { id: 'bell', label: 'Reminders', icon: IconBell, badge: 2, sideOnly: true },
+          { id: 'more', label: 'More', icon: IconMore },
+        ]}
+        value={{ tab, side: tab }}
+        onSelect={setTab}
+        add={{ label: 'Open a sheet', onPress: () => setOpen(true) }}
       />
-
-      <Section title="Theme">
-        <Segmented
-          label="Theme"
-          value={theme}
-          onChange={applyTheme}
-          options={[
-            { value: 'system', label: 'System' },
-            { value: 'light', label: 'Light' },
-            { value: 'dark', label: 'Dark' },
-          ]}
-        />
-      </Section>
-
-      <Section title="Colour roles">
-        <div className="g-swatches">
-          {COLORS.map((c) => (
-            <div key={c} className="g-swatch" style={{ background: `var(--color-${c})` }}>
-              {c}
-            </div>
-          ))}
-        </div>
-      </Section>
-
-      <Section title="Type scale">
-        <div className="g-surface">
-          {TYPES.map((t) => (
-            <div key={t} className={`t-${t}`}>
-              {t} · 128,430 km
-            </div>
-          ))}
-        </div>
-      </Section>
-
-      <Section title="Buttons: default, pressed, disabled, loading">
-        {(['primary', 'secondary', 'tertiary', 'destructive'] as const).map((v) => (
-          <div key={v} className="g-row">
-            <Button variant={v}>Save fill-up</Button>
-            <Button variant={v} data-pressed="true">
-              Pressed
-            </Button>
-            <Button variant={v} disabled>
-              Disabled
-            </Button>
-            <Button variant={v} loading>
-              Loading
-            </Button>
-          </div>
-        ))}
-        <Button
-          size="large"
-          fullWidth
-          icon={<IconPlus size={18} />}
-          loading={loading}
-          onClick={() => {
-            setLoading(true);
-            setTimeout(() => {
-              setLoading(false);
-              toast({ message: 'Fill-up saved', tone: 'success' });
-            }, 1200);
-          }}
+      <main className="main">
+        <Screen
+          hero={
+            <HeroTitle title="Gallery" sub="Every component, in both themes">
+              <Segmented tone="hero" label="On the header" value={segment} onChange={setSegment} options={segments} />
+            </HeroTitle>
+          }
+          banners={<Banner tone="warning" action={{ label: 'Retry', onPress: () => {} }}>Something needs attention.</Banner>}
         >
-          Add fill-up
-        </Button>
-        <div className="g-row">
-          <IconButton label="Add" icon={<IconPlus size={22} />} />
-          <IconButton label="Add, pressed" icon={<IconPlus size={22} />} data-pressed="true" />
-          <IconButton label="Add, disabled" icon={<IconPlus size={22} />} disabled />
-        </div>
-      </Section>
-
-      <Section title="Segmented">
-        <Segmented
-          label="Range"
-          value={seg}
-          onChange={setSeg}
-          options={[
-            { value: '6', label: '6 mo' },
-            { value: '12', label: '12 mo' },
-            { value: '24', label: '24 mo' },
-          ]}
-        />
-      </Section>
-
-      <Section title="Grouped list">
-        <ListGroup header="Needs attention" footer="Distance and date are checked against your odometer.">
-          <Row leading={<IconWrench size={18} />} title="Engine oil & filter" subtitle="1,200 km overdue" trailing={<Badge tone="overdue">Overdue</Badge>} onPress={() => {}} chevron />
-          <Row leading={<IconBell size={18} />} title="Insurance renewal" subtitle="By 12 Dec, in 36 days" trailing={<Badge tone="soon">Due soon</Badge>} onPress={() => {}} chevron />
-          <Row leading={<IconCar size={18} />} title="Tyre rotation" subtitle="In 6,400 km" trailing={<Badge tone="ok">On track</Badge>} onPress={() => {}} chevron />
-          <Row leading={<IconChart size={18} />} title="Coolant" subtitle="Record when it was last done" trailing={<Badge tone="neutral">Not started</Badge>} />
-        </ListGroup>
-        <ListGroup header="Single-line rows">
-          <Row title="Odometer" value="48,210 km" />
-          <Row title="Selected row" selected onPress={() => {}} />
-          <Row title="Disabled row" disabled onPress={() => {}} />
-        </ListGroup>
-        <ListGroup header="Loading, same frames as the rows above">
-          <SkeletonRows count={3} leading />
-        </ListGroup>
-      </Section>
-
-      <Section title="Card">
-        <Card hero onPress={() => toast({ message: 'Opened vehicle' })} label="Open vehicle">
-          <div className="t-footnote g-secondary">2019 Honda City</div>
-          <div className="t-title1">Family car</div>
-          <div className="t-title2 tnum">48,210 km</div>
-        </Card>
-      </Section>
-
-      <Section title="Fields">
-        <div className="g-surface g-stack">
-          <TextField label="Odometer (km)" name="odo" inputMode="decimal" enterKeyHint="next" placeholder="Last 48,210" required />
-          <TextField label="Litres" name="l" inputMode="decimal" hint="From the pump display" defaultValue="32.4" />
-          <TextField label="Station" name="s" error="Add a station name" defaultValue="" />
-          <SelectField label="Fuel" defaultValue="petrol">
-            <option value="petrol">Petrol</option>
-            <option value="diesel">Diesel</option>
-          </SelectField>
-          <TextArea label="Notes" rows={2} />
-          <Toggle label="Filled to full tank" description="Needed to work out mileage" defaultChecked />
-          <Toggle label="Disabled" disabled />
-        </div>
-      </Section>
-
-      <Section title="Banners">
-        <Banner tone="offline">You're offline. Changes are saved on this device.</Banner>
-        <Banner tone="warning" action={{ label: 'Back up now', onPress: () => {} }}>
-          Your data won't be saved in this browser.
-        </Banner>
-        <Banner tone="error" action={{ label: 'Retry', onPress: () => {} }}>
-          Couldn't load your data.
-        </Banner>
-      </Section>
-
-      <Section title="Empty states">
-        <div className="g-surface">
-          <EmptyState
-            icon={<IconFuel size={56} />}
-            title="No fill-ups yet"
-            message="Add one to see your mileage."
-            action={{ label: 'Add fill-up', onPress: () => {}, icon: <IconPlus size={18} /> }}
-          />
-        </div>
-        <div className="g-surface">
-          <EmptyState variant="filtered" title="No results for “brake”" message="Check the spelling or try a broader term." action={{ label: 'Clear filter', onPress: () => {} }} />
-        </div>
-      </Section>
-
-      <Section title="Sheet and toast">
-        <div className="g-row">
-          <Button onClick={() => setSheet(true)}>Open sheet</Button>
-          <Button variant="secondary" onClick={() => toast({ message: 'Fill-up deleted', action: { label: 'Undo', onPress: () => toast({ message: 'Restored' }) } })}>
-            Toast with undo
-          </Button>
-        </div>
-      </Section>
-
-      <div className="g-filler" />
-
-      <AppNav items={NAV} value={tab} onChange={setTab} onReselect={() => window.scrollTo({ top: 0, behavior: 'smooth' })} />
-
-      <Sheet
-        open={sheet}
-        onClose={() => {
-          setSheet(false);
-          setDirty(false);
-        }}
-        title="Add fill-up"
-        dirty={dirty}
-        action={
-          <Button
-            onClick={() => {
-              setSheet(false);
-              setDirty(false);
-              toast({ message: 'Fill-up saved', tone: 'success' });
-            }}
-          >
+          <div className="gallery-row">
+            {VARIANTS.map((v) => (
+              <Button key={v} variant={v} onClick={() => toast({ message: v, action: { label: 'Undo', onPress: () => {} } })}>
+                {v}
+              </Button>
+            ))}
+            <Button loading>loading</Button>
+            <Button disabled>disabled</Button>
+          </div>
+          <Segmented label="On the page" value={segment} onChange={setSegment} options={segments} />
+          <ListGroup title="Rows" aside="Total" footer="A note under the card.">
+            <Row icon={<IconFuel />} title="Icon and value" subtitle="Subtitle" value="₹2,400" note="15.20 km/L" onPress={() => {}} />
+            <Row media={<Level value={0.7} />} title="Level" value="₹2,400" selected onPress={() => {}} />
+            {(['overdue', 'soon', 'ok', 'none'] as const).map((tone) => (
+              <Row key={tone} media={<Ring value={0.6} tone={tone}><IconWrench size={19} /></Ring>} title={tone} subtitle="Status line" tone={tone === 'overdue' || tone === 'soon' ? tone : undefined} chevron onPress={() => {}} />
+            ))}
+          </ListGroup>
+          <EmptyState icon={<IconFuel size={24} />} title="Nothing yet" message="One line of help." action={{ label: 'Add', onPress: () => {} }} />
+          <SkeletonCard h="96px" />
+          <div className="gallery-row">
+            {Object.keys(colors.light).map((c) => (
+              <span key={c} className="gallery-swatch">
+                <i style={{ background: `var(--color-${kebab(c)})` }} />
+                {c}
+              </span>
+            ))}
+          </div>
+          {Object.keys(type).map((t) => (
+            <p key={t} style={{ font: `var(--type-${kebab(t)})`, letterSpacing: `var(--tracking-${kebab(t)})` }}>
+              {t} ₹54,780
+            </p>
+          ))}
+        </Screen>
+      </main>
+      <Sheet open={open} onClose={() => setOpen(false)}>
+        <SheetHead title="Sheet" />
+        <SheetBody>
+          <FieldCard title="Fields" footer="A note under the fields.">
+            <TextField big label="Odometer" unit="km" placeholder="54,780" />
+            <TextField stack label="Title" error="Say what was done" />
+            <ChoiceField label="Category" name="c" defaultValue="a" options={[{ value: 'a', label: 'Service' }, { value: 'b', label: 'Repair' }]} />
+            <Toggle label="Filled to full tank" description="Needed to work out mileage" defaultChecked />
+            <TextArea label="Notes" rows={1} />
+          </FieldCard>
+        </SheetBody>
+        <SheetFoot>
+          <Button size="large" fullWidth onClick={() => setOpen(false)}>
             Save
           </Button>
-        }
-      >
-        <div className="g-stack">
-          <TextField label="Odometer (km)" inputMode="decimal" onChange={() => setDirty(true)} />
-          <TextField label="Litres" inputMode="decimal" onChange={() => setDirty(true)} />
-          <TextField label="Total cost" inputMode="decimal" onChange={() => setDirty(true)} />
-          <Toggle label="Filled to full tank" defaultChecked />
-        </div>
+        </SheetFoot>
       </Sheet>
     </div>
-  );
-}
-
-export default function Gallery() {
-  useEffect(() => {
-    void loadMotion();
-  }, []);
-  return (
-      <ToastProvider>
-        <Inner />
-      </ToastProvider>
-    
   );
 }

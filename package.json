@@ -8,10 +8,12 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "backup": "node scripts/backup.mjs"
+    "backup": "node scripts/backup.mjs",
+    "design": "node docs/design/build.mjs",
+    "design:shots": "node docs/design/build.mjs && node docs/design/shots.mjs"
   },
   "dependencies": {
-    "@fontsource-variable/geist": "^5.3.0",
+    "@fontsource-variable/onest": "^6.0.1",
     "@supabase/supabase-js": "2.45.4",
     "motion": "^11.11.17",
     "react": "18.3.1",

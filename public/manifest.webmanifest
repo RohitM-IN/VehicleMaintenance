@@ -3,8 +3,8 @@
   "short_name": "Vehicle Log",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#FAFBFB",
-  "theme_color": "#0D5C63",
+  "background_color": "#1D2542",
+  "theme_color": "#1D2542",
   "icons": [
     { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
   ]

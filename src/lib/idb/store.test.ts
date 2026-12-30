@@ -6,6 +6,27 @@ let n = 0;
 const fresh = () => Store.open(`test-${++n}`);
 
 describe('IndexedDB Store', () => {
+  it('upgrades a v1 database without losing entries', async () => {
+    const name = 'from-v1';
+    await new Promise<void>((resolve, reject) => {
+      const req = indexedDB.open(name, 1);
+      req.onupgradeneeded = () => {
+        for (const t of ['vehicles', 'fuel_logs', 'service_logs', 'reminders']) {
+          const os = req.result.createObjectStore(t, { keyPath: 'id' });
+          if (t !== 'vehicles') os.createIndex('vehicle_id', 'vehicle_id');
+        }
+        req.transaction!.objectStore('vehicles').add({ id: 'v', name: 'Car' });
+        req.transaction!.objectStore('fuel_logs').add({ id: 'a', vehicle_id: 'v', litres: 5 });
+        req.transaction!.objectStore('fuel_logs').add({ id: 'b', vehicle_id: 'v', litres: 6, remaining_litres: 2 });
+      };
+      req.onsuccess = () => (req.result.close(), resolve());
+      req.onerror = () => reject(req.error);
+    });
+    const all = await (await Store.open(name)).listAll();
+    expect(all.vehicles).toEqual([{ id: 'v', name: 'Car' }]);
+    expect(all.fuel_logs.map((f) => f.remaining_litres)).toEqual([null, 2]);
+  });
+
   it('round-trips rows, applies defaults and keeps booleans', async () => {
     const s = await fresh();
     const v = await s.insert('vehicles', { name: 'Car', start_odometer: 100, archived: false });

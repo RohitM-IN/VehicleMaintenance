@@ -4,6 +4,8 @@ import { useContextMenu, type MenuAction } from './ContextMenu';
 export interface Column<T> {
   key: string;
   label: string;
+  /** Heavier text: the value the row is known by. */
+  strong?: boolean;
   /** Numbers and money: right-aligned, tabular figures. */
   numeric?: boolean;
   render: (row: T) => ReactNode;
@@ -14,7 +16,7 @@ export interface Column<T> {
 type Sort = { key: string; dir: 'asc' | 'desc' } | null;
 
 /**
- * Desktop data table: sortable headers (asc, desc, back to the given order), hover and selected rows,
+ * Desktop data table: sortable headers (largest or newest first, then the other way), hover and selected rows,
  * keyboard (arrows move the selection, Enter opens), right-click menu. Rows are not buttons: the
  * whole row is the target, and selection is announced with aria-selected.
  */
@@ -27,6 +29,7 @@ export function DataTable<T>({
   onSelect,
   menu,
   footer,
+  defaultSort = null,
 }: {
   label: string;
   columns: Column<T>[];
@@ -36,8 +39,9 @@ export function DataTable<T>({
   onSelect: (row: T) => void;
   menu?: (row: T) => MenuAction[];
   footer?: ReactNode;
+  defaultSort?: Sort;
 }) {
-  const [sort, setSort] = useState<Sort>(null);
+  const [sort, setSort] = useState<Sort>(defaultSort);
 
   const sorted = useMemo(() => {
     const col = sort && columns.find((c) => c.key === sort.key);
@@ -52,7 +56,7 @@ export function DataTable<T>({
   }, [rows, columns, sort]);
 
   const toggle = (key: string) =>
-    setSort((s) => (!s || s.key !== key ? { key, dir: 'asc' } : s.dir === 'asc' ? { key, dir: 'desc' } : null));
+    setSort((s) => ({ key, dir: s?.key === key && s.dir === 'desc' ? 'asc' : 'desc' }));
 
   const move = (e: KeyboardEvent<HTMLElement>, i: number) => {
     const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
@@ -130,7 +134,7 @@ function TableRow<T>({
       }}
     >
       {columns.map((c) => (
-        <td key={c.key} data-numeric={c.numeric || undefined}>
+        <td key={c.key} data-numeric={c.numeric || undefined} data-strong={c.strong || undefined}>
           {c.render(row)}
         </td>
       ))}

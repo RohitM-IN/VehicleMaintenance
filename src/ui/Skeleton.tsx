@@ -18,37 +18,19 @@ export function useDelayedFlag(active: boolean, delay: number = motionValues.loa
   return shown;
 }
 
-/** A shimmering block that holds the exact frame of the content that replaces it (no layout shift). */
-export function Skeleton({ w = '100%', h = 'var(--space-16)', radius = 'var(--radius-xs)' }: { w?: string; h?: string; radius?: string }) {
-  return <span className="ui-skeleton" style={{ width: w, height: h, borderRadius: radius }} aria-hidden="true" />;
+/** A softly pulsing block that holds the frame of the content that replaces it (no layout shift). */
+export function Skeleton({ w = '100%', h, tone = 'page', radius }: { w?: string; h: string; tone?: 'page' | 'hero'; radius?: string }) {
+  return <span className="ui-skeleton" data-tone={tone} style={{ width: w, height: h, borderRadius: radius }} aria-hidden="true" />;
 }
 
-/** Same frame as a two-line `Row`. */
-export function SkeletonRow({ leading = false }: { leading?: boolean }) {
+/** A titled card, still loading. */
+export function SkeletonCard({ h }: { h: string }) {
   return (
-    <li className="ui-row-item" data-leading={leading || undefined} aria-hidden="true">
-      <div className="ui-row">
-        {leading && <Skeleton w="var(--space-32)" h="var(--space-32)" radius="var(--radius-sm)" />}
-        <span className="ui-row-text">
-          <Skeleton w="55%" h="var(--space-16)" />
-          <Skeleton w="35%" h="var(--space-12)" />
-        </span>
-        <Skeleton w="var(--space-48)" h="var(--space-16)" />
+    <div className="ui-group" aria-hidden="true">
+      <div className="ui-group-header">
+        <Skeleton w="130px" h="24px" />
       </div>
-    </li>
-  );
-}
-
-/** Wrap in a ListGroup. Announces itself once for assistive tech. */
-export function SkeletonRows({ count = 5, leading = false }: { count?: number; leading?: boolean }) {
-  return (
-    <>
-      <li className="ui-sr-only" role="status">
-        Loading
-      </li>
-      {Array.from({ length: count }, (_, i) => (
-        <SkeletonRow key={i} leading={leading} />
-      ))}
-    </>
+      <Skeleton h={h} radius="var(--radius-card)" />
+    </div>
   );
 }

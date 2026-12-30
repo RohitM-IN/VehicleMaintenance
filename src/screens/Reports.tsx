@@ -1,273 +1,250 @@
-import { useRef, useState, type PointerEvent } from 'react';
-import { averageEfficiency, costsByCategory, fuelEfficiency, monthlyCosts, type MonthCost } from '../lib/calc';
-import { fmtDate, fmtDec, fmtMoney, today } from '../lib/format';
-import { ListGroup, ScreenHeader, Segmented, Skeleton, haptic } from '../ui';
-import type { VehicleScope } from './shared';
+import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { averageEfficiency, costsByCategory, fuelEfficiency, monthlyCosts, type FuelRow } from '../lib/calc';
+import { fmtMileage, fmtMoney, fmtMonth, fmtMonthShort, fmtShortDate, today } from '../lib/format';
+import { Button, EmptyState, ListGroup, Roll, Row, Screen, Segmented, haptic, useIsWide, useScrub } from '../ui';
+import { IconChart } from '../components/icons';
+import { CategoryIcon, categoryLabel, type VehicleScope } from './shared';
+import { showEconomy } from '../lib/units';
 import { useShell } from './shell';
 
-const monthLabel = (ym: string, long = false) =>
-  new Date(ym + '-01T00:00:00').toLocaleDateString(undefined, long ? { month: 'long', year: 'numeric' } : { month: 'short' });
-
-const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-
 type Range = '6' | '12' | '24';
+/** Bar width in px on a phone, by months shown. */
+const BAR: Record<Range, number> = { '6': 38, '12': 20, '24': 9 };
+const SHORT_LIST = 4;
 
-/** Spend by month and category, and mileage trend. Charts are scrubbable by finger with a tick per data point. */
-export default function Reports({ scope, loading }: { scope: VehicleScope; loading: boolean }) {
+/** Spending by month and by category, and how mileage moves. Tapping a month narrows the totals to it. */
+export default function Reports({ scope }: { scope: VehicleScope }) {
   const shell = useShell();
+  const wide = useIsWide();
   const { fuel, service } = scope;
   const [range, setRange] = useState<Range>('12');
-  const [view, setView] = useState<'chart' | 'table'>('chart');
+  const [month, setMonth] = useState<string | null>(null);
+  const [allMonths, setAllMonths] = useState(false);
   const n = Number(range);
-
+  const scrub = useScrub((i) => {
+    haptic('selection');
+    setMonth(months[i].month);
+  });
   const months = monthlyCosts({ fuel_logs: fuel, service_logs: service }, today().slice(0, 7), n);
-  const first = months[0].month;
-  const inRange = <T extends { date: string }>(rows: T[]) => rows.filter((r) => r.date.slice(0, 7) >= first);
-  const categories = costsByCategory(inRange(fuel), inRange(service));
+
+  if (!fuel.length && !service.length)
+    return (
+      <Screen top={shell.topBar} banners={shell.banners} hero={<h1 className="hero-title">Reports</h1>}>
+        <EmptyState icon={<IconChart size={24} />} title="Nothing to report yet" message="Your spending and mileage show here." action={{ label: 'Add fill-up', onPress: () => shell.open({ view: 'fuel' }) }} />
+      </Screen>
+    );
+
+  const [first, last] = [months[0].month, months[n - 1].month];
+  const within = <T extends { date: string }>(rows: T[]) =>
+    rows.filter((r) => {
+      const m = r.date.slice(0, 7);
+      return month ? m === month : m >= first && m <= last;
+    });
+  const categories = costsByCategory(within(fuel), within(service)).filter((c) => c.total > 0);
+  const fuelTotal = within(fuel).reduce((s, f) => s + Number(f.total_cost), 0);
   const total = categories.reduce((s, c) => s + c.total, 0);
-  const effRows = fuelEfficiency(fuel).filter((r) => r.efficiency !== null && r.date.slice(0, 7) >= first);
+  const max = Math.max(1, ...months.map((m) => m.fuel + m.other));
+  const plot = wide ? 168 : 126;
+  const spentMonths = [...months].reverse().filter((m) => m.fuel + m.other > 0);
+  const tanks = fuelEfficiency(fuel).filter((r) => r.efficiency !== null && r.date.slice(0, 7) >= first && r.date.slice(0, 7) <= last);
 
   return (
-    <>
-      <ScreenHeader
-        title="Reports"
-        subtitle={total > 0 ? `${fmtMoney(total)} over ${n} months · ${fmtMoney(total / n)} a month` : `Nothing spent in the last ${n} months`}
-        trailing={
-          <>
-            {shell.vehicleButton}
-            {shell.bellButton}
-          </>
-        }
-      />
-      <div className="screen">
-        <Segmented
-          label="Range"
-          value={range}
-          onChange={setRange}
-          options={[
-            { value: '6', label: '6 months' },
-            { value: '12', label: '12 months' },
-            { value: '24', label: '24 months' },
-          ]}
-        />
-
-        {loading ? (
-          <Skeleton h="calc(var(--space-80) * 3)" radius="var(--radius-lg)" />
-        ) : (
-          <>
-            <div className="reports-grid">
-            <section className="report-block report-wide" aria-labelledby="r-spend">
-              <div className="report-head">
-                <h2 id="r-spend" className="t-title3">
-                  Monthly spend
-                </h2>
-                <Segmented
-                  label="Display"
-                  value={view}
-                  onChange={setView}
-                  options={[
-                    { value: 'chart', label: 'Chart' },
-                    { value: 'table', label: 'Table' },
-                  ]}
-                />
-              </div>
-              {view === 'table' ? <MonthTable months={months} /> : <MonthChart months={months} />}
-            </section>
-
-            <section className="report-block" aria-labelledby="r-cat">
-              <h2 id="r-cat" className="t-title3">
-                By category
-              </h2>
-              {categories.length === 0 ? (
-                <p className="report-empty">No spending in this period.</p>
-              ) : (
-                <ul className="bars">
-                  {categories.map((c) => (
-                    <li key={c.category}>
-                      <span className="bar-label">{cap(c.category)}</span>
-                      <span className="bar-track">
-                        <span className="bar-fill" style={{ width: `${(c.total / categories[0].total) * 100}%` }} />
-                      </span>
-                      <span className="bar-value tnum">
-                        {fmtMoney(c.total)} <span className="bar-pct">{Math.round((c.total / total) * 100)}%</span>
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-
-            <section className="report-block" aria-labelledby="r-eff">
-              <h2 id="r-eff" className="t-title3">
-                Mileage
-              </h2>
-              {effRows.length < 2 ? (
-                <p className="report-empty">Needs 3 full-tank fill-ups.</p>
-              ) : (
-                <>
-                  <p className="report-sub">{fmtDec(averageEfficiency(effRows) ?? 0)} km/L average in this period</p>
-                  <EfficiencyChart rows={effRows.map((r) => ({ date: r.date, value: r.efficiency! }))} />
-                </>
-              )}
-            </section>
+    <Screen
+      top={shell.topBar}
+      banners={shell.banners}
+      hero={
+        <>
+          <div className="hero-row" data-wide>
+            <div className="spend" aria-live="polite">
+              <h1>
+                {month ? fmtMonth(month) : 'Total spent'}
+                <b>
+                  <Roll text={fmtMoney(total)} />
+                </b>
+              </h1>
+              <span>{month ? '' : `${fmtMoney(total / n)} a month`}</span>
             </div>
-          </>
+            <Segmented
+              tone="hero"
+              label="Period"
+              value={range}
+              onChange={(r) => {
+                setRange(r);
+                setMonth(null);
+                setAllMonths(false);
+              }}
+              options={[
+                { value: '6', label: '6 months' },
+                { value: '12', label: '12 months' },
+                { value: '24', label: '24 months' },
+              ]}
+            />
+          </div>
+          <div {...scrub} className="months" role="group" aria-label="Spending per month" data-picked={month ? '' : undefined} style={{ ['--bar' as string]: `${BAR[range] * (wide ? 1.5 : 1)}px` }}>
+            {months.map((m, i) => (
+              <button
+                key={m.month}
+                type="button"
+                className="ui-plain month"
+                aria-pressed={month === m.month}
+                style={{ ['--at' as string]: Math.round((i * 12) / n) }}
+                aria-label={`${fmtMonth(m.month)}, ${fmtMoney(m.fuel + m.other)}`}
+                onClick={() => {
+                  haptic('selection');
+                  setMonth(month === m.month ? null : m.month);
+                }}
+              >
+                <i className="series-service" style={{ height: Math.round((m.other / max) * plot) }} />
+                <i className="series-fuel" style={{ height: Math.round((m.fuel / max) * plot) }} />
+                <span>{n < 24 || i % 3 === 0 ? fmtMonthShort(m.month) : ''}</span>
+              </button>
+            ))}
+          </div>
+          <div className="legend">
+            <span>
+              <i className="series-fuel" />
+              Fuel <b>{fmtMoney(fuelTotal)}</b>
+            </span>
+            <span>
+              <i className="series-service" />
+              Service <b>{fmtMoney(total - fuelTotal)}</b>
+            </span>
+          </div>
+        </>
+      }
+    >
+      <div className="columns">
+        {categories.length ? (
+          <ListGroup title="Where it went">
+            {categories.map((c) => {
+              const share = (c.total / total) * 100;
+              return (
+                <Row
+                  key={c.category}
+                  icon={<CategoryIcon category={c.category} />}
+                  title={categoryLabel(c.category)}
+                  subtitle={
+                    <span className="share" aria-hidden="true">
+                      <i style={{ width: `${share}%` }} />
+                    </span>
+                  }
+                  value={fmtMoney(c.total)}
+                  note={`${Math.round(share)}%`}
+                />
+              );
+            })}
+          </ListGroup>
+        ) : (
+          <ListGroup title="Where it went">
+            <Row title="Nothing spent" subtitle={month ? fmtMonth(month) : `In the last ${n} months`} />
+          </ListGroup>
         )}
+        <div className="stack">
+          <section className="ui-group">
+            <div className="ui-group-header">
+              <h2>Mileage</h2>
+            </div>
+            {tanks.length > 1 ? (
+              <Trend key={range} tanks={tanks} />
+            ) : (
+              <div className="trend">
+                <p className="ui-note">Shows after two full tanks in this period.</p>
+              </div>
+            )}
+          </section>
+          {spentMonths.length > 0 && (
+            <div className="stack" data-tight>
+              <ListGroup title="Month by month">
+                {spentMonths.slice(0, allMonths ? undefined : SHORT_LIST).map((m) => (
+                  <Row
+                    key={m.month}
+                    title={fmtMonth(m.month)}
+                    subtitle={[m.fuel > 0 && `Fuel ${fmtMoney(m.fuel)}`, m.other > 0 && `Service ${fmtMoney(m.other)}`].filter(Boolean).join(' · ')}
+                    value={fmtMoney(m.fuel + m.other)}
+                  />
+                ))}
+              </ListGroup>
+              {!allMonths && spentMonths.length > SHORT_LIST && (
+                <Button variant="secondary" fullWidth onClick={() => setAllMonths(true)}>
+                  Show all months
+                </Button>
+              )}
+            </div>
+          )}
+        </div>
       </div>
-    </>
+    </Screen>
   );
 }
 
-/* ----------------------------------------------------------------- charts */
-// SVG geometry (viewBox units), not design values.
-const W = 600;
-const H = 220;
-const PAD = { l: 8, r: 8, t: 32, b: 28 };
-const GAP = 2;
-
-function niceMax(v: number) {
-  if (v <= 0) return 1;
-  const p = 10 ** Math.floor(Math.log10(v));
-  return Math.ceil(v / p) * p;
-}
-
-/** Pointer scrubbing shared by both charts: maps x to a data index, ticks once per new point. */
-function useScrub(count: number, indexAt: (xRatio: number) => number) {
-  const [index, setIndex] = useState<number | null>(null);
+/** Mileage per full tank with a dashed average. Drag, hover or use the arrow keys to read a point, with a tick per point. */
+function Trend({ tanks }: { tanks: FuelRow[] }) {
+  const [at, setAt] = useState<number | null>(null);
   const last = useRef<number | null>(null);
-  const update = (e: PointerEvent<SVGSVGElement>) => {
+  const average = averageEfficiency(tanks)!;
+  // Drawn in the units shown, so the line always moves the way its figures do.
+  const values = tanks.map((t) => showEconomy(t.efficiency!));
+  const avg = showEconomy(average);
+  const room = Math.max(0.1, (Math.max(...values) - Math.min(...values)) * 0.12);
+  const lo = Math.min(...values) - room;
+  const hi = Math.max(...values) + room;
+  const end = tanks.length - 1;
+  const x = (i: number) => (i / end) * 100;
+  const y = (v: number) => 100 - ((v - lo) / (hi - lo)) * 100;
+
+  const pick = (i: number | null) => {
+    const next = i === null ? null : Math.max(0, Math.min(end, i));
+    if (next === last.current) return;
+    last.current = next;
+    if (next !== null) haptic('selection');
+    setAt(next);
+  };
+  const follow = (e: PointerEvent<HTMLDivElement>) => {
     const box = e.currentTarget.getBoundingClientRect();
-    const i = Math.max(0, Math.min(count - 1, indexAt((e.clientX - box.left) / box.width)));
-    if (i !== last.current) {
-      last.current = i;
-      haptic('selection');
-      setIndex(i);
+    pick(Math.round(((e.clientX - box.left) / box.width) * end));
+  };
+  const onKey = (e: KeyboardEvent) => {
+    const step = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key];
+    if (e.key === 'Escape') pick(null);
+    else if (step) {
+      e.preventDefault();
+      pick((at ?? (step > 0 ? -1 : end + 1)) + step);
     }
   };
-  const end = () => {
-    last.current = null;
-    setIndex(null);
-  };
-  return { index, handlers: { onPointerDown: update, onPointerMove: update, onPointerLeave: end, onPointerCancel: end } };
-}
-
-function MonthChart({ months }: { months: MonthCost[] }) {
-  const max = niceMax(Math.max(...months.map((m) => m.fuel + m.other)));
-  const plotH = H - PAD.t - PAD.b;
-  const slot = (W - PAD.l - PAD.r) / months.length;
-  const barW = Math.min(36, slot * 0.6);
-  const y = (v: number) => PAD.t + plotH - (v / max) * plotH;
-  const scrub = useScrub(months.length, (r) => Math.floor((r * W - PAD.l) / slot));
-  const hover = scrub.index;
+  const label = at === null ? 'Average' : fmtShortDate(tanks[at].date);
+  const value = fmtMileage(at === null ? average : tanks[at].efficiency!);
 
   return (
-    <div className="chart">
-      <div className="legend">
-        <span>
-          <i className="series-1" /> Fuel
-        </span>
-        <span>
-          <i className="series-2" /> Service and other
-        </span>
+    <div className="trend">
+      <p className="trend-head">
+        <b>{value}</b>
+        <span>{label}</span>
+      </p>
+      <div
+        className="trend-plot"
+        role="slider"
+        tabIndex={0}
+        aria-label="Mileage per full tank"
+        aria-valuemin={1}
+        aria-valuemax={tanks.length}
+        aria-valuenow={(at ?? end) + 1}
+        aria-valuetext={`${label}, ${value}`}
+        onPointerDown={follow}
+        onPointerMove={follow}
+        onPointerLeave={(e) => e.pointerType === 'mouse' && pick(null)}
+        onKeyDown={onKey}
+      >
+        <svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true">
+          <line x1="0" x2="1000" y1={y(avg)} y2={y(avg)} />
+          <path d={values.map((v, i) => `${i ? 'L' : 'M'}${(x(i) * 10).toFixed(1)} ${y(v).toFixed(1)}`).join(' ')} />
+        </svg>
+        {at !== null && <span className="trend-dot" style={{ left: `${x(at)}%`, top: `${y(values[at])}%` }} />}
       </div>
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Monthly spend, fuel and other costs stacked. The table view has the same numbers." {...scrub.handlers}>
-        <line x1={PAD.l} x2={W - PAD.r} y1={y(max / 2)} y2={y(max / 2)} className="grid" />
-        <line x1={PAD.l} x2={W - PAD.r} y1={y(0)} y2={y(0)} className="axis" />
-        {months.map((m, i) => {
-          const x = PAD.l + slot * i + (slot - barW) / 2;
-          return (
-            <g key={m.month} opacity={hover === null || hover === i ? 1 : 0.45}>
-              {m.fuel > 0 && <rect x={x} y={y(m.fuel)} width={barW} height={y(0) - y(m.fuel)} rx={m.other > 0 ? 0 : 4} className="series-1" />}
-              {m.other > 0 && (
-                <rect x={x} y={y(m.fuel + m.other) - (m.fuel > 0 ? GAP : 0)} width={barW} height={Math.max(y(0) - y(m.other), 1)} rx={4} className="series-2" />
-              )}
-              {(i % Math.ceil(months.length / 12) === 0 || months.length <= 12) && (
-                <text x={x + barW / 2} y={H - 8} textAnchor="middle" className="tick">
-                  {monthLabel(m.month)}
-                </text>
-              )}
-            </g>
-          );
-        })}
-        <text x={W - PAD.r} y={y(max) - 8} textAnchor="end" className="tick">
-          {fmtMoney(max)}
-        </text>
-      </svg>
-      {hover !== null && (
-        <div className="tooltip" style={{ left: `${((PAD.l + slot * (hover + 0.5)) / W) * 100}%` }} role="status">
-          <strong>{monthLabel(months[hover].month, true)}</strong>
-          <div className="tnum">Fuel {fmtMoney(months[hover].fuel)}</div>
-          <div className="tnum">Other {fmtMoney(months[hover].other)}</div>
-          <div className="tooltip-total tnum">Total {fmtMoney(months[hover].fuel + months[hover].other)}</div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function MonthTable({ months }: { months: MonthCost[] }) {
-  return (
-    <ListGroup label="Monthly spend">
-      {[...months].reverse().map((m) => (
-        <li key={m.month} className="ui-row-item">
-          <div className="ui-row table-row">
-            <span className="ui-row-text">
-              <span className="ui-row-title">{monthLabel(m.month, true)}</span>
-              <span className="ui-row-subtitle tnum">
-                Fuel {fmtMoney(m.fuel)} · Other {fmtMoney(m.other)}
-              </span>
-            </span>
-            <span className="ui-row-value tnum">{fmtMoney(m.fuel + m.other)}</span>
-          </div>
-        </li>
-      ))}
-    </ListGroup>
-  );
-}
-
-function EfficiencyChart({ rows }: { rows: { date: string; value: number }[] }) {
-  const values = rows.map((r) => r.value);
-  const lo = Math.floor(Math.min(...values) * 0.9);
-  const hi = Math.ceil(Math.max(...values) * 1.05);
-  const plotW = W - PAD.l - PAD.r;
-  const plotH = H - PAD.t - PAD.b;
-  const x = (i: number) => PAD.l + (rows.length === 1 ? plotW / 2 : (i / (rows.length - 1)) * plotW);
-  const y = (v: number) => PAD.t + plotH - ((v - lo) / (hi - lo || 1)) * plotH;
-  const path = rows.map((r, i) => `${i ? 'L' : 'M'}${x(i)},${y(r.value)}`).join(' ');
-  const scrub = useScrub(rows.length, (r) => Math.round(((r * W - PAD.l) / plotW) * (rows.length - 1)));
-  const hover = scrub.index;
-
-  return (
-    <div className="chart">
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Fuel efficiency per full tank, kilometres per litre" {...scrub.handlers}>
-        <line x1={PAD.l} x2={W - PAD.r} y1={y(hi)} y2={y(hi)} className="grid" />
-        <line x1={PAD.l} x2={W - PAD.r} y1={y(lo)} y2={y(lo)} className="axis" />
-        <text x={W - PAD.r} y={y(hi) - 8} textAnchor="end" className="tick">
-          {hi} km/L
-        </text>
-        <text x={W - PAD.r} y={y(lo) - 6} textAnchor="end" className="tick">
-          {lo}
-        </text>
-        <path d={path} className="line" />
-        {hover !== null && (
-          <>
-            <line x1={x(hover)} x2={x(hover)} y1={PAD.t} y2={y(lo)} className="crosshair" />
-            <circle cx={x(hover)} cy={y(rows[hover].value)} r={5} className="dot" />
-          </>
-        )}
-        <text x={PAD.l} y={H - 8} className="tick">
-          {fmtDate(rows[0].date)}
-        </text>
-        <text x={W - PAD.r} y={H - 8} textAnchor="end" className="tick">
-          {fmtDate(rows[rows.length - 1].date)}
-        </text>
-      </svg>
-      {hover !== null && (
-        <div className="tooltip" style={{ left: `${(x(hover) / W) * 100}%` }} role="status">
-          <strong>{fmtDate(rows[hover].date)}</strong>
-          <div className="tnum">{fmtDec(rows[hover].value)} km/L</div>
-        </div>
-      )}
+      <p className="trend-axis">
+        <span>{fmtShortDate(tanks[0].date)}</span>
+        <span>Dashed line is the average</span>
+        <span>{fmtShortDate(tanks[end].date)}</span>
+      </p>
     </div>
   );
 }

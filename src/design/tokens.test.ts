@@ -33,36 +33,48 @@ describe.each([
   ['light', colors.light],
   ['dark', colors.dark],
 ] as const)('%s palette contrast (WCAG AA)', (_name, p) => {
-  const surfaces: (keyof Palette)[] = ['bgPrimary', 'bgGrouped', 'bgElevated', 'bgElevated2'];
+  const page: (keyof Palette)[] = ['bg', 'card', 'sheet'];
 
-  it.each(surfaces)('text roles pass 4.5:1 on %s', (bg) => {
-    for (const fg of ['labelPrimary', 'labelSecondary', 'accent', 'success', 'warning', 'destructive'] as const) {
+  it.each(page)('text roles pass 4.5:1 on %s', (bg) => {
+    for (const fg of ['ink', 'muted', 'danger', 'warning', 'success'] as const) {
       expect(ratio(p, fg, bg), `${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5);
     }
   });
 
+  it('text on the navy header passes 4.5:1, also on its raised parts', () => {
+    const hero = resolve(p.hero);
+    for (const bg of [hero, resolve(p.heroTrack, hero)]) {
+      for (const fg of ['onHero', 'onHeroMuted'] as const) expect(contrast(resolve(p[fg]), bg), fg).toBeGreaterThanOrEqual(4.5);
+    }
+    expect(ratio(p, 'onHero', 'heroFill')).toBeGreaterThanOrEqual(4.5);
+  });
+
   it('text on filled controls passes 4.5:1', () => {
-    expect(ratio(p, 'accentFg', 'accent')).toBeGreaterThanOrEqual(4.5);
-    expect(ratio(p, 'destructiveFg', 'destructive')).toBeGreaterThanOrEqual(4.5);
-  });
-
-  it.each(['bgPrimary', 'bgElevated', 'bgElevated2'] as const)('status text on its own tint (over %s) passes 4.5:1', (surface) => {
-    const under = resolve(p[surface]);
-    for (const [fg, tint] of [
-      ['accent', 'accentTint'],
-      ['success', 'successTint'],
-      ['warning', 'warningTint'],
-      ['destructive', 'destructiveTint'],
+    for (const [fg, bg] of [
+      ['accentFg', 'accent'],
+      ['actionFg', 'action'],
+      ['primaryFg', 'primary'],
+      ['fabFg', 'fab'],
+      ['chipOnFg', 'chipOn'],
+      ['ink', 'chip'],
+      ['ink', 'pill'],
+      ['ink', 'tint'],
+      ['muted', 'tint'],
+      ['danger', 'tint'],
+      ['toastFg', 'toastBg'],
+      ['toastAccent', 'toastBg'],
+      ['badgeFg', 'badge'],
     ] as const) {
-      const bg = resolve(p[tint], under);
-      expect(contrast(resolve(p[fg]), bg), `${fg} on ${tint} over ${surface}`).toBeGreaterThanOrEqual(4.5);
+      expect(ratio(p, fg, bg), `${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5);
     }
   });
 
-  it('chart series and accent reach 3:1 against the surface (non-text)', () => {
-    for (const fg of ['accent', 'chartOther'] as const) {
-      expect(ratio(p, fg, 'bgElevated'), fg).toBeGreaterThanOrEqual(3);
-    }
+  it('chart series and switches reach 3:1 against their surface (non-text)', () => {
+    expect(ratio(p, 'data', 'card')).toBeGreaterThanOrEqual(3);
+    expect(ratio(p, 'dataOther', 'hero')).toBeGreaterThanOrEqual(3);
+    expect(ratio(p, 'accent', 'hero')).toBeGreaterThanOrEqual(3);
+    expect(ratio(p, 'toggleOff', 'card')).toBeGreaterThanOrEqual(2.5);
+    expect(ratio(p, 'toggleOn', 'card')).toBeGreaterThanOrEqual(3);
   });
 });
 
@@ -72,7 +84,7 @@ describe('scales', () => {
   });
 
   it('radius tokens match the spec', () => {
-    expect(radius).toEqual({ xs: 4, sm: 6, md: 8, lg: 12, xl: 16, full: 9999 });
+    expect(radius).toEqual({ bar: 7, sm: 8, capsule: 15, card: 24, panel: 28, sheet: 32, dialog: 34, full: 9999 });
   });
 });
 
@@ -97,8 +109,8 @@ describe('buildTokenCss', () => {
   const css = buildTokenCss();
 
   it('emits light, dark (media + manual) and reduced-motion blocks', () => {
-    expect(css).toContain('--color-accent:#0D5C63');
-    expect(css).toContain('--color-accent:#62BFC6');
+    expect(css).toContain('--color-hero:#1D2542');
+    expect(css).toContain('--color-hero:#1C2442');
     expect(css).toContain('prefers-color-scheme:dark');
     expect(css).toContain(':root[data-theme="dark"]');
     expect(css).toContain('prefers-reduced-motion:reduce');
@@ -110,13 +122,13 @@ describe('buildTokenCss', () => {
       '--type-body:',
       '--tracking-body:',
       '--space-16:',
-      '--radius-md:',
-      '--shadow-raised:',
+      '--radius-card:',
+      '--shadow-dock:',
       '--spring-smooth:',
       '--fade-fast:',
       '--material-bar:',
-      '.t-large-title',
-      '.tnum',
+      '--ease-out:',
+      '--layout-dock-gap:',
     ]) {
       expect(css, v).toContain(v);
     }

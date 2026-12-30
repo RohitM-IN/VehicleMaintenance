@@ -97,7 +97,8 @@ export function reminderStatus(r: Reminder, odometer: number, todayIso: string):
   const dueKm =
     r.interval_km && r.last_done_odometer != null ? Number(r.last_done_odometer) + Number(r.interval_km) : null;
   const dueDate = r.interval_months && r.last_done_date ? addMonths(r.last_done_date, Number(r.interval_months)) : null;
-  const remainingKm = dueKm !== null ? dueKm - odometer : null;
+  // To the metre: readings typed in miles carry decimals that must not make an exact match look unfinished.
+  const remainingKm = dueKm !== null ? Math.round((dueKm - odometer) * 1000) / 1000 || 0 : null;
   const remainingDays = dueDate !== null ? daysBetween(todayIso, dueDate) : null;
 
   if (remainingKm === null && remainingDays === null) {

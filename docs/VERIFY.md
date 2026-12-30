@@ -1,4 +1,40 @@
-# Vehicle Log: verification report (step 6 of 6)
+# Vehicle Log: verification
+
+## Movement and units, 27 Dec 2026
+
+`FEEL=1 node scripts/verify-ui.mjs` checks touch feedback, the push and back swipe (including the screen underneath and its scroll position), pulling a sheet down by its content, and that figures typed in miles and gallons are stored as km and litres. The other commands below were run again on the same build.
+
+`BACK=1` checks that the phone's Back button closes the open sheet, question or menu before it leaves the screen, and that no press is wasted afterwards.
+
+Not checked: how any of it feels on a real phone, and iOS Safari.
+
+## Dusk redesign, 27 Dec 2026
+
+Run against the production build (`npx vite build`, then `npx vite preview --port 5198`). Up to four can run at the same time.
+
+| Command | Checks | Result |
+|---|---|---|
+| `SKIP_PERF=1 CONFIGS=<name> SHOTS=<dir> node scripts/verify-ui.mjs` | contrast, tap sizes, labels, overflow, type sizes on every screen; screenshots | pass on all 8 configurations |
+| `SMOKE=1 node scripts/verify-ui.mjs` | phone gestures, sheets, undo | 20 of 20 |
+| `DESKTOP=1 node scripts/verify-ui.mjs` | table, side panel, shortcuts | 19 of 19 |
+| `FORMS=1 node scripts/verify-ui.mjs` | every form, discard question, vehicle deletion, appearance | 16 of 16 |
+| `LOCK=1 node scripts/verify-ui.mjs` | opening the app while another tab holds the database | 3 of 3 |
+| `WIDTHPROBE=1 node scripts/verify-ui.mjs` | no sideways overflow during transitions | 0 px |
+| `PERF_ONLY=1 node scripts/verify-ui.mjs` | speed | content in 0.18 s, 0.56 s at 4x CPU throttle; steady 60 fps at normal speed; no layout shift. At 4x throttle, switching tabs takes 57 to 198 ms with single frames up to 217 ms |
+
+## Database, 27 Dec 2026
+
+- **Data loss fixed.** When the on-device database could not be opened, the SQLite library deleted it (its default). That normally fails while another copy of the app holds the file, but succeeds if the copy closes at that moment. Refusing the first open attempt on purpose: the previous release and the first redesign build lost all 60 test fill-ups, the fixed build kept them. `src/lib/sqlite/safety.test.ts` guards the option.
+- **Upgrade.** A database made by the previous release (60 fill-ups, 14 services, 4 reminders, one with negative litres) opens in the new version with every entry identical, and still opens in the previous release afterwards.
+- **Supabase.** `supabase/schema.sql` was run twice over the previous schema in a local Postgres (PGlite): entries identical, impossible values refused, entries can no longer be attached to another user's vehicle. Not run against a real Supabase project.
+
+Known exception: single chart bars are narrower than 44 px. They are as tall as the chart, and the lists below hold the same figures.
+
+Not checked: a real phone (feel of gestures, haptics, screen readers, iOS Safari) and signing in with Supabase.
+
+---
+
+# Earlier report (previous design)
 
 Standard: `docs/DESIGN.md` Section 13 (definition of done) and Section 11 (performance).
 Method: `scripts/verify-ui.mjs` drives headless Edge over CDP against the **production build** (`vite build` + `vite preview`). It seeds 60 fill-ups, 14 services and 4 reminders through the app's own Restore flow, then audits every screen and sheet. Re-run it with:

@@ -1,132 +1,87 @@
-import { useEffect, useState, type ComponentType, type ReactNode } from 'react';
-import { usePress } from './press';
+import type { ComponentType, ReactNode } from 'react';
+import { haptic } from './haptics';
+import { IconPlus } from '../components/icons';
 
 export interface NavItem<T extends string = string> {
   id: T;
   label: string;
-  icon: ComponentType<{ size?: number; filled?: boolean }>;
-  /** Small count on the icon (e.g. overdue reminders). Announced in the accessible name. */
+  icon: ComponentType<{ size?: number }>;
+  /** Overdue count. Announced in the accessible name. */
   badge?: number;
 }
 
-function NavButton<T extends string>({
-  item,
-  active,
-  onSelect,
-  variant,
-}: {
-  item: NavItem<T>;
-  active: boolean;
-  onSelect: () => void;
-  variant: 'tab' | 'side';
-}) {
-  const press = usePress<HTMLButtonElement>();
+function NavButton<T extends string>({ item, active, onSelect, variant }: { item: NavItem<T>; active: boolean; onSelect: () => void; variant: 'tab' | 'side' }) {
   const Icon = item.icon;
   return (
     <button
-      {...press}
       type="button"
       className={variant === 'tab' ? 'ui-tab' : 'ui-side-item'}
       data-active={active || undefined}
       aria-current={active ? 'page' : undefined}
       aria-label={item.badge ? `${item.label}, ${item.badge} overdue` : undefined}
-      onClick={onSelect}
+      onClick={(e) => {
+        // From here on the active icon pops; not on the first paint.
+        e.currentTarget.parentElement?.setAttribute('data-used', '');
+        onSelect();
+      }}
     >
-      {/* Selecting plays a small symbol-style pop (CSS, spring.snappy): the icon settles from 0.86. */}
-      <span className="ui-nav-icon" key={active ? 'on' : 'off'} data-pop={active || undefined}>
-        <Icon size={variant === 'tab' ? 24 : 22} filled={active} />
-        {!!item.badge && <span className="ui-nav-badge">{item.badge}</span>}
-      </span>
+      <Icon size={variant === 'tab' ? 22 : 20} />
       <span className="ui-nav-label">{item.label}</span>
+      {!!item.badge && <span className="ui-nav-badge">{item.badge}</span>}
     </button>
   );
 }
 
 /**
- * Bottom tab bar (< 900 px) and sidebar (≥ 900 px) from one item list. 3-4 destinations, icon +
- * short label, filled icon when selected, material background. Tapping the active item calls
- * `onReselect` (scroll to top, then pop to root).
+ * Phones and tablets: a floating pill of tabs with a round add button beside it. Desktop: a sidebar on
+ * the same navy as the header. Both come from one list; `sideOnly` items appear only in the sidebar.
  */
 export function AppNav<T extends string>({
   items,
   value,
-  onChange,
-  onReselect,
+  onSelect,
+  add,
   sidebarHeader,
-  sidebarFooter,
 }: {
-  items: readonly NavItem<T>[];
-  value: T;
-  onChange: (id: T) => void;
-  onReselect?: (id: T) => void;
+  items: readonly (NavItem<T> & { sideOnly?: boolean })[];
+  value: { tab: T; side: T };
+  onSelect: (id: T) => void;
+  add: { label: string; onPress: () => void; disabled?: boolean };
   sidebarHeader?: ReactNode;
-  sidebarFooter?: ReactNode;
 }) {
-  const select = (id: T) => (id === value ? onReselect?.(id) : onChange(id));
+  const tabs = items.filter((i) => !i.sideOnly);
   return (
     <>
-      <nav className="ui-tabbar" aria-label="Sections">
-        {items.map((item) => (
-          <NavButton key={item.id} item={item} active={item.id === value} onSelect={() => select(item.id)} variant="tab" />
-        ))}
-      </nav>
-      <aside className="ui-sidebar">
-        {sidebarHeader}
-        <nav className="ui-side-nav" aria-label="Sections">
-          {items.map((item) => (
-            <NavButton key={item.id} item={item} active={item.id === value} onSelect={() => select(item.id)} variant="side" />
+      <div className="ui-dock-fade" aria-hidden="true" />
+      <div className="ui-dock">
+        <nav className="ui-tabbar" aria-label="Main">
+          {/* One pill that travels to the active tab, like the one in a segmented control. */}
+          <span className="ui-tab-pill" aria-hidden="true" style={{ ['--i' as string]: Math.max(0, tabs.findIndex((t) => t.id === value.tab)) }} />
+          {tabs.map((item) => (
+            <NavButton key={item.id} item={{ ...item, badge: undefined }} active={item.id === value.tab} onSelect={() => onSelect(item.id)} variant="tab" />
           ))}
         </nav>
-        {sidebarFooter}
+        <button type="button" className="ui-fab" aria-label={add.label} disabled={add.disabled} onClick={() => {
+            haptic('impactLight');
+            add.onPress();
+          }}
+        >
+          <IconPlus size={28} />
+        </button>
+      </div>
+      <aside className="ui-sidebar">
+        {sidebarHeader}
+        <nav className="ui-side-nav" aria-label="Main">
+          {items.map((item) => (
+            <NavButton key={item.id} item={item} active={item.id === value.side} onSelect={() => onSelect(item.id)} variant="side" />
+          ))}
+        </nav>
+        <button type="button" className="ui-side-add" aria-keyshortcuts="n" disabled={add.disabled} onClick={add.onPress}>
+          <IconPlus size={20} />
+          {add.label}
+          <kbd aria-hidden="true">N</kbd>
+        </button>
       </aside>
     </>
-  );
-}
-
-/**
- * Compact header (one pattern for every screen): title left-aligned with an optional line of
- * context under it, actions at the end. Transparent at the top of the page; gains material and a
- * hairline as soon as content scrolls under it. Pushed screens pass `inline` plus a back button
- * as `leading`. At most two trailing actions.
- */
-export function ScreenHeader({
-  title,
-  inline = false,
-  leading,
-  trailing,
-  subtitle,
-}: {
-  title: string;
-  inline?: boolean;
-  leading?: ReactNode;
-  trailing?: ReactNode;
-  /** One line of context under the title. */
-  subtitle?: string;
-}) {
-  const [scrolled, setScrolled] = useState(false);
-
-  useEffect(() => {
-    let frame = 0;
-    const update = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => setScrolled(window.scrollY > 4));
-    };
-    update();
-    window.addEventListener('scroll', update, { passive: true });
-    return () => {
-      window.removeEventListener('scroll', update);
-      cancelAnimationFrame(frame);
-    };
-  }, []);
-
-  return (
-    <header className="ui-header" data-scrolled={scrolled || undefined} data-inline={inline || undefined}>
-      {leading && <div className="ui-header-lead">{leading}</div>}
-      <div className="ui-header-text">
-        <h1 className="ui-header-title">{title}</h1>
-        {subtitle && <p className="ui-header-sub">{subtitle}</p>}
-      </div>
-      {trailing && <div className="ui-header-trail">{trailing}</div>}
-    </header>
   );
 }

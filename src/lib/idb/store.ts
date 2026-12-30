@@ -3,7 +3,6 @@ import { TABLES, type AllData, type TableName } from '../types';
 type Row = Record<string, unknown>;
 
 export const DB_NAME = 'vehicle-log';
-const DB_VERSION = 1;
 const CHANNEL = 'vehicle-log:changes';
 
 /** Columns each table accepts (anything else in a row, such as a Supabase `user_id`, is dropped). */
@@ -23,6 +22,31 @@ const DEFAULTS: Record<TableName, Row> = {
 };
 
 const CHILD_TABLES: TableName[] = ['fuel_logs', 'service_logs', 'reminders'];
+
+/**
+ * Steps that bring the database up to date, oldest first. IndexedDB remembers how many it has had (its version),
+ * so each runs once, and all of them in one transaction: if one fails, the data stays exactly as it was.
+ * Never change or reorder a step that has shipped: add one at the end.
+ */
+const MIGRATIONS: ((db: IDBDatabase, tx: IDBTransaction) => void)[] = [
+  // v1: one store per table.
+  (db) => {
+    for (const t of TABLES) {
+      const os = db.createObjectStore(t, { keyPath: 'id' });
+      if (t !== 'vehicles') os.createIndex('vehicle_id', 'vehicle_id');
+    }
+  },
+  // v2: fuel entries saved before `remaining_litres` existed get it as empty. Nothing else is touched.
+  (_db, tx) => {
+    const req = tx.objectStore('fuel_logs').openCursor();
+    req.onsuccess = () => {
+      const cursor = req.result;
+      if (!cursor) return;
+      if (cursor.value.remaining_litres === undefined) cursor.update({ ...cursor.value, remaining_litres: null });
+      cursor.continue();
+    };
+  },
+];
 
 const done = <T>(req: IDBRequest<T>) =>
   new Promise<T>((resolve, reject) => {
@@ -61,14 +85,9 @@ export class Store {
   }
 
   static async open(name = DB_NAME): Promise<Store> {
-    const req = indexedDB.open(name, DB_VERSION);
-    req.onupgradeneeded = () => {
-      const db = req.result;
-      for (const t of TABLES) {
-        if (db.objectStoreNames.contains(t)) continue;
-        const os = db.createObjectStore(t, { keyPath: 'id' });
-        if (t !== 'vehicles') os.createIndex('vehicle_id', 'vehicle_id');
-      }
+    const req = indexedDB.open(name, MIGRATIONS.length);
+    req.onupgradeneeded = (e) => {
+      for (const step of MIGRATIONS.slice(e.oldVersion)) step(req.result, req.transaction!);
     };
     return new Store(await done(req));
   }

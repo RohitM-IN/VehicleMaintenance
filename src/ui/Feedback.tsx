@@ -25,7 +25,7 @@ export function EmptyState({
       <h2 className="ui-empty-title">{title}</h2>
       {message && <p className="ui-empty-message">{message}</p>}
       {action && (
-        <Button variant={variant === 'first-use' ? 'primary' : 'tertiary'} size={variant === 'first-use' ? 'large' : 'regular'} icon={action.icon} onClick={action.onPress}>
+        <Button variant={variant === 'first-use' ? 'action' : 'secondary'} icon={action.icon} onClick={action.onPress}>
           {action.label}
         </Button>
       )}
@@ -33,7 +33,7 @@ export function EmptyState({
   );
 }
 
-const BANNER_ICON = { info: <IconInfo size={18} />, warning: <IconAlert size={18} />, error: <IconAlert size={18} />, offline: <IconOffline size={18} /> } as const;
+const BANNER_ICON = { info: <IconInfo size={20} />, warning: <IconAlert size={20} />, error: <IconAlert size={20} />, offline: <IconOffline size={20} /> } as const;
 
 /**
  * Persistent but quiet inline banner (S8). Plain cause + one action. `error` and `warning` are

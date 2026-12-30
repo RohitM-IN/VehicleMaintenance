@@ -30,6 +30,7 @@ Works offline with on-device IndexedDB, or syncs through your own free Supabase 
 | 🔧 **Service & expenses** | Services, repairs, tyres, insurance, tax/registration, cleaning and more, each with a category, vendor and notes. |
 | 🔔 **Reminders** | Due by distance, by time, or whichever comes first (for example oil every 10,000 km or 12 months). Logging a service can reset the reminders it covers. An overdue badge appears on the nav. |
 | 📊 **Reports** | Monthly spend (chart or table), spend by category, and the fuel-efficiency trend. |
+| 📏 **Your units** | Kilometres or miles, litres or gallons, km/L, L/100 km or mpg, and your currency sign, under More → Units. Switch any time: entries are stored in metric and converted for display. |
 | 💾 **Backups** | Export as JSON or CSV and restore from JSON from the app, plus a scheduled backup script for Windows. |
 | 📱 **Installable PWA** | Add it to your home screen and it opens full screen like a native app. The layout adapts from phone to desktop. |
 | 🔒 **Private by default** | Nothing leaves your device unless you connect your own Supabase project. |
@@ -49,7 +50,7 @@ npm run dev        # http://localhost:5173
 | `npm test` | Run the unit tests (Vitest) |
 | `npm run backup` | Write a JSON backup from Supabase (see [Backups](#-backups)) |
 
-Optional: copy `.env.example` to `.env.local` to set `VITE_CURRENCY`, the display currency (ISO code, default `INR`).
+Optional: copy `.env.example` to `.env.local` to set `VITE_CURRENCY`, the currency shown until someone picks another under More → Units (ISO code, default `INR`).
 
 ## 🗄️ Choose where your data lives
 
@@ -82,6 +83,8 @@ into either storage.
 3. In **Project Settings → API**, copy the **Project URL** and the **anon public** key.
 4. Run `npm run dev`, open **Settings → Storage**, choose Supabase and enter the URL and anon key. Create your
    account and sign in.
+
+**Already set up?** Run the latest `supabase/schema.sql` again after updating. It is safe to repeat and changes no entries.
 
 The anon key is safe to ship in a website. Row-level security in the schema means each signed-in user can only read
 and write their own rows.
